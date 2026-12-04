@@ -99,6 +99,20 @@ test('tick: none configured or a session never used, nothing runs; everyMs defau
   assert.equal(JSON.parse(fs.readFileSync(at.layout(SID).tick, 'utf8')).at_ms, 1000000);
 });
 
+test('tick: a vigia that stays in every session runs it only once the session is used', async (t) => {
+  const { at, live, commands } = api(t, { config: { vigia: { ...fast.vigia, everySession: true }, tick: { command: ['node', 'app.js'], everyMs: 1 } } });
+  live.set(SID, { alive: true, busy: false, startedAt: Date.now() });
+  const ticks = () => commands.filter((c) => c.payload.event === 'tick').length;
+  const running = makeHooks(at, { env: {} }).vigia({ session_id: SID });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(ticks(), 0); // never used: no tick
+  at.register(SID, { title: 'in use now' });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(ticks() >= 1);
+  live.set(SID, { alive: false, busy: false, startedAt: Date.now() });
+  assert.equal(await running, null);
+});
+
 // ── G2: the texts around a delivery ───────────────────────────────────────────
 
 test('piggybackHeader: a text of its own, or none', (t) => {

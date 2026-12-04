@@ -249,7 +249,8 @@ A session "listens now", gets a message by itself with nobody typing in it, when
 removes it and `state/vigia`.
 
 The vigia runs only for a session that has `session.json` or ever had a message (`inbox/` or
-`delivered/` not empty); any other session listens through its watch alone.
+`delivered/` not empty); any other session listens through its watch alone, unless `vigia.everySession`
+is set, when it runs in every session (its idle tick still only in the ones in use).
 
 ## Handing back
 

@@ -74,7 +74,7 @@ act on, idle or busy. ai-threads builds the delivery on that:
 3. **Fallbacks.** A session that starts with messages already waiting is re-touched a few times, since
    its watcher comes up only after the start hooks return. While it sits idle, a Stop hook (the vigia)
    looks every 2 seconds, in case the watcher went down; it runs only in sessions ai-threads is used in
-   (registered, or sent a message once). Anything still waiting rides along with the next prompt the
+   (registered, or sent a message once), or in every session with `vigia.everySession`. Anything still waiting rides along with the next prompt the
    person types.
 4. **Claimed once.** Each message is claimed by one atomic rename into `delivered/`, so the watch, the
    vigia and the prompt hook never deliver the same one twice. `events.jsonl` says what was queued and
@@ -188,7 +188,7 @@ the hooks, the transcript reader and the installer.
 | `newWords` | `[]` | Words besides `new` that open a thread (`[Q <word> · title]`), for an instruction of your own in another language. |
 | `entrypoints` | all | Deliver only in sessions from these `CLAUDE_CODE_ENTRYPOINT`s, e.g. `["claude-vscode"]`. |
 | `touches` | `[4, 12, 30]` | Seconds between re-touches after a session starts with messages waiting. |
-| `vigia` | `{ "stepMs": 2000, "maxMs": 84600000, "aliveCheckMs": 60000 }` | The Stop fallback. |
+| `vigia` | `{ "stepMs": 2000, "maxMs": 84600000, "aliveCheckMs": 60000, "everySession": false }` | The Stop fallback. `everySession`: stay in every idle session, not only those ai-threads is used in; for an app that can send to any open session, whose first message would otherwise count on the watch alone. |
 | `maxText` | `20000` | Longest message, in characters. |
 | `transform` | none | A module (path from the home) exporting `async (text, { session_id, thread, from }) => text`, run before a message is queued: translation, say. The original is kept in `original`. Never runs inside a hook. |
 | `onEnd` | `"keep"` | When a session ends, `keep` its undelivered messages for when it comes back, or `return` them. |

@@ -109,6 +109,21 @@ test('vigia: never stays in a session ai-threads was never used in', async (t) =
   assert.equal(await running, null);
 });
 
+test('vigia: with everySession, also in a session never used, which the watch alone left waiting', async (t) => {
+  const { at, hooks, live } = hooksFor(t, { config: { vigia: { ...fast.vigia, everySession: true } } });
+  live.set(SID, { alive: true, busy: false, startedAt: Date.now() });
+  hooks.start({ session_id: SID, source: 'startup' });
+  assert.equal(at.known(SID), false);
+  const running = hooks.vigia({ session_id: SID });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(fs.existsSync(at.layout(SID).vigia), true);
+  at.deliverSync(SID, 'the first one, hours later'); // its watch went down meanwhile: no wake comes
+  const r = await running;
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /the first one, hours later$/);
+  assert.equal(at.events().filter((e) => e.event === 'delivered')[0].via, 'vigia');
+});
+
 test('vigia: the next Stop\'s vigia takes over and this one leaves; so does it when the session is gone', async (t) => {
   const { at, hooks, live } = hooksFor(t);
   live.set(SID, { alive: true, busy: false, startedAt: Date.now() });

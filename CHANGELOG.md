@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- `vigia.everySession` (config, default `false`): the Stop vigia stays in every idle session, not only in those ai-threads is used in. A session that went idle before its first message had only its watch, and when that watch was down the message waited for the next typed prompt (hours, in one case). The idle tick still runs only in sessions in use.
+
 ## [0.3.1] - 2026-11-14
 
 A live demo and project housekeeping. The library and the file protocol (version 1) are unchanged.

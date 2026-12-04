@@ -20,8 +20,11 @@ const DEFAULTS = Object.freeze({
   entrypoints: null,
   /** Seconds between the re-touches after a session starts with messages waiting (its watcher comes up late). */
   touches: [4, 12, 30],
-  /** The Stop vigia: how often it looks, how long it stays, how often it checks the session is alive. */
-  vigia: { stepMs: 2000, maxMs: 23.5 * 3600 * 1000, aliveCheckMs: 60000 },
+  /**
+   * The Stop vigia: how often it looks, how long it stays, how often it checks the session is alive, and
+   * whether it stays in every session (everySession) or only in those ai-threads is used in.
+   */
+  vigia: { stepMs: 2000, maxMs: 23.5 * 3600 * 1000, aliveCheckMs: 60000, everySession: false },
   /** Longest message accepted, in characters. */
   maxText: 20000,
   /** A module whose export transforms what a person writes before it is queued (translation, say). */

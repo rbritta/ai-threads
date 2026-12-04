@@ -10,8 +10,9 @@
  *           claims the batch and exits 2 with it on stderr, which wakes the session idle, busy, or before
  *           its first turn.
  *   vigia   Stop with asyncRewake: while the session sits idle, looks every 2 s and wakes it the same way.
- *           The fallback for a watcher that went down. The next Stop starts a new vigia and this one leaves;
- *           so it does when the session is gone. It also runs the configured idle tick, every tick.everyMs.
+ *           The fallback for a watcher that went down. Only in a session in use, or in every one with
+ *           vigia.everySession. The next Stop starts a new vigia and this one leaves; so it does when the
+ *           session is gone. It also runs the configured idle tick, every tick.everyMs.
  *   prompt  UserPromptSubmit: what was waiting rides along with what the person typed, as context, under
  *           a header (config.piggybackHeader; '' for none).
  *   end     SessionEnd: the session stops listening; its undelivered messages stay (or go back, onEnd).
@@ -62,8 +63,12 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
     if (skip(input)) return null;
     const sid = input.session_id;
     // A process that stays while the session sits idle is only worth it in a session ai-threads is used in
-    // (registered, or sent a message once). Any other session still has its watch from the start hook.
-    if (!api.known(sid)) return null;
+    // (registered, or sent a message once), unless vigia.everySession: an app that can send to any session
+    // (a list of every open one, say) cannot count on the watch alone, which can be down by the time the
+    // first message comes. The tick stays with the sessions in use.
+    const every = cfg.vigia.everySession === true;
+    if (!every && !api.known(sid)) return null;
+    const tick = () => { if (!every || api.known(sid)) api.tick(sid, { via: 'vigia', throttle: true }); };
     const p = api.layout(sid);
     fs.mkdirSync(p.state, { recursive: true });
     const token = `${process.pid} ${Date.now()} ${Math.random()}`;
@@ -74,13 +79,13 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
     const until = Date.now() + maxMs;
     let checked = Date.now();
     try {
-      api.tick(sid, { via: 'vigia', throttle: true }); // the session just went idle
+      tick(); // the session just went idle
       while (Date.now() < until) {
         await sleep(stepMs);
         if (!mine()) return null; // a newer vigia took over, or the session ended
         const msgs = api.claim(sid, { via: 'vigia' });
         if (msgs.length) return { stderr: api.formatDelivery(sid, msgs), code: 2 };
-        api.tick(sid, { via: 'vigia', throttle: true });
+        tick();
         if (Date.now() - checked >= aliveCheckMs) {
           checked = Date.now();
           const info = api.liveness(sid) || {};
