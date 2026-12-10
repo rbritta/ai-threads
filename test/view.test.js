@@ -97,6 +97,25 @@ test('a title the session gives wins over the old one, unless the person renamed
   assert.deepEqual([at.view(SID).threads[0].title, at.view(SID).threads[0].titleBy], ['Mine', 'person']);
 });
 
+test('a locked thread comes out with locked: true, and the session writing in it, marks included, keeps it locked', (t) => {
+  const { at, file } = setup(t, []);
+  at.deliverSync(SID, 'May I push?');
+  assert.deepEqual([at.view(SID).threads[0].locked, at.view(SID).threads[0].lockedAt, at.view(SID).threads[0].lockedBy], [false, null, null]);
+  at.lock(SID, 1, { by: 'Ana' });
+  const got = at.claim(SID);
+  writeTranscript(file, [
+    T.rewake('u1', 's', at.formatDelivery(SID, got, { instruct: false })),
+    T.assistant('a1', [T.text('[Q1 → Push v1.2]\nWaiting for your go.\n[Q new · Bump the version too?]\nShould I?')]),
+  ], { append: true });
+  const v = at.view(SID, { persist: true });
+  const q1 = v.threads.find((x) => x.n === 1);
+  assert.deepEqual([q1.locked, q1.lockedBy, typeof q1.lockedAt, q1.status, q1.state, q1.title], [true, 'Ana', 'string', 'open', 'waiting', 'Push v1.2']);
+  assert.equal(v.threads.find((x) => x.n === 2).locked, false, 'the thread the session opened from it is not locked');
+  assert.equal(at.thread(SID, 1).locked, true, 'persist keeps the lock');
+  at.unlock(SID, 1);
+  assert.deepEqual([at.view(SID).threads[0].locked, at.view(SID).threads[0].lockedAt, at.view(SID).threads[0].lockedBy], [false, null, null]);
+});
+
 test("the person's message sits after the reply it was not there for (ordered by delivery)", (t) => {
   const T0 = Date.parse('2026-11-14T05:00:00.000Z');
   const when = (dt) => new Date(T0 + dt).toISOString();

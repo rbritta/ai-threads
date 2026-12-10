@@ -121,21 +121,27 @@ app.post('/api/session/:id/send', (req, res) => {
   const r = at.deliverSync(req.params.id, text, { thread, parent });
   res.json(at.view(req.params.id).threads.find((t) => t.id === r.thread));
 });
-app.post('/api/session/:id/resolve', (req, res) => res.json(at.resolve(req.params.id, req.body.thread)));
+app.post('/api/session/:id/resolve', (req, res) => res.json(at.resolve(req.params.id, req.body.thread))); // throws ETHREADLOCKED on a locked thread
+app.post('/api/session/:id/lock', (req, res) => res.json(at.lock(req.params.id, req.body.thread)));
+app.post('/api/session/:id/unlock', (req, res) => res.json(at.unlock(req.params.id, req.body.thread)));
 
-// browser
+// browser (lock, onLock and onUnlock need chat-thread 0.14.0 or later)
 const box = createThreads(el, {
   mode: 'questions',
+  lock: true, // the Lock button on each thread
   threads: (await (await fetch(`/api/session/${id}`)).json()).threads,
   onSend: (threadId, text) => post('send', { thread: threadId, text }),
   onNewThread: (text, parentId) => post('send', { text, parent: parentId }), // resolves to the new thread
   onResolve: (threadId) => post('resolve', { thread: threadId }),
+  onLock: (threadId) => post('lock', { thread: threadId }),
+  onUnlock: (threadId) => post('unlock', { thread: threadId }),
 });
 // then, every few seconds: box.upsert(thread) for each thread of a fresh GET
 ```
 
-Each thread has `id` (`q3`), `n`, `title`, `titleByAI`, `status`, `tone`, `label`, `activity` (what the
-session is doing while it works on that thread), `origin`, `parent` and `messages`; each message has
+Each thread has `id` (`q3`), `n`, `title`, `titleByAI`, `status`, `locked` (with `lockedAt` and `lockedBy`),
+`tone`, `label`, `activity` (what the session is doing while it works on that thread), `origin`, `parent` and
+`messages`; each message has
 `id`, `from` (`me` or `other`), `text`, `at` and `state` (`queued`, `delivered`, `read`). A queued
 message can be taken back with `retract()` (chat-thread's × on a queued bubble).
 
@@ -156,6 +162,7 @@ message can be taken back with `retract()` (chat-thread's × on a queued bubble)
 | `threads(session)`, `thread(session, n)`, `thread(session, { ref })` | The registry; one thread by number or by your own id. |
 | `openThread(session, { title, text, by, type, alert, release, parent, ref })` | Open a thread from either side. Opened by the session, `text` is its ask. |
 | `rename`, `resolve`, `reopen`, `setThread` | Change one. Writing in a resolved thread reopens it. |
+| `lock(session, n, { by })`, `unlock(session, n, { by })` | A locked thread keeps taking messages from both sides, but `resolve` throws `ETHREADLOCKED` on it, whoever asks, until `unlock`. Only an open thread is locked (`ETHREADRESOLVED` otherwise), and only the person unlocks it (`by: 'session'` throws `ETHREADLOCKED`). Locking a locked thread, or unlocking one that is not, changes nothing. |
 | `answers(session, { release })`, `latestAnswer(session, release)` | The person's answers to threads with a release key, for a policy hook. |
 | `view(session, { persist, labels })` | Everything above plus the transcript, for chat-thread. |
 | `replies(session, n or { ref }, { since })` | What the session answered in one thread, from its transcript: `[{ id, text, at }]`. |
@@ -232,7 +239,7 @@ npm run build:demo     # demo/ai-threads.js, the browser build pages.yml publish
 npm run screenshots    # docs/demo.png
 ```
 
-99 tests, in about eight seconds: 94 in Node (among them the demo's browser build, run in a bare `vm` context) and 5 in a real browser on the demo page. Tests run in temp folders with a fake Claude Code registry: they never touch `~/.claude` and never call a model. The protocol tests also run a Python implementation when Python 3.8+ is on the PATH, and say so when they skip. The browser test pins the language, the time zone and the clock, and skips with the reason when no browser is installed (CI makes that an error).
+108 tests, in about eight seconds: 102 in Node (among them the demo's browser build, run in a bare `vm` context) and 6 in a real browser on the demo page. Tests run in temp folders with a fake Claude Code registry: they never touch `~/.claude` and never call a model. The protocol tests also run a Python implementation when Python 3.8+ is on the PATH, and say so when they skip. The browser test pins the language, the time zone and the clock, and skips with the reason when no browser is installed (CI makes that an error).
 
 The demo is `demo/`: `demo.js` plays Claude Code and the AI around the real library, `vendor/` is chat-thread's `dist/` copied as it is, and `ai-threads.js` is built from `src/` by `scripts/build-demo.mjs` (served fresh by `npm run demo`, never committed).
 

@@ -6,8 +6,9 @@ threads by reading and writing these files the way this page says. The JavaScrip
 `ai-threads` command line are one implementation of it.
 
 Files are UTF-8 JSON (or JSON Lines). Times are ISO 8601 in UTC (`2026-11-14T10:02:00.000Z`). Version 1.
-Fields added in 0.2 (`footer`, `ref`, a list in `release`, `retracted_at`) are optional: a reader that does
-not know them ignores them.
+Fields added in 0.2 (`footer`, `ref`, a list in `release`, `retracted_at`) and in 0.4 (`locked`, `locked_at`,
+`locked_by`) are optional: a reader that does not know them ignores them, and a thread without `locked` is not
+locked.
 
 ## Layout
 
@@ -166,7 +167,8 @@ the `piggybackHeader` line (config; `""` for none).
 | `armed` | `source` (startup, resume, clear, compact) |
 | `ended` | `reason`, `pending` (ids still in the inbox) |
 | `opened` | `thread`, `by`, `type`, `alert`, `release` |
-| `renamed`, `resolved`, `reopened` | `thread`, `by` |
+| `renamed`, `resolved`, `locked`, `unlocked` | `thread`, `by` |
+| `reopened` | `thread` |
 
 A person's app that wants ticks follows this file: `queued` is one tick, `delivered` two.
 
@@ -182,7 +184,8 @@ A person's app that wants ticks follows this file: `queued` is one tick, `delive
       "id": "q3", "n": 3, "title": "Deploy fails", "title_by": "person", "title_at": null,
       "type": null, "alert": false, "release": null,
       "opened_by": "person", "key": null, "ref": null, "parent": "q1",
-      "at": "2026-11-14T10:02:00.000Z", "status": "open", "resolved_at": null, "resolved_by": null
+      "at": "2026-11-14T10:02:00.000Z", "status": "open", "resolved_at": null, "resolved_by": null,
+      "locked": false, "locked_at": null, "locked_by": null
     }
   ]
 }
@@ -199,7 +202,8 @@ A person's app that wants ticks follows this file: `queued` is one tick, `delive
 | `key` | For threads found in a transcript: `ide`, or `new:<entry uuid>:<i>` for the i-th thread (from 0) one transcript entry of the session opened. |
 | `ref` | An app's own id for the thread (one of its conversations), unique in the session. A message sent with a `ref` and no thread goes to the thread that has it, or opens one that keeps it. |
 | `parent` | The thread it was derived from, `q<n>`. |
-| `status` | `open` or `resolved`. Either side resolves; a person writing again reopens it. |
+| `status` | `open` or `resolved`. Either side resolves, unless the thread is locked; a person writing again reopens it. |
+| `locked`, `locked_at`, `locked_by` | The person locked the thread, when and who. A locked thread takes messages from both sides as before (writing neither unlocks nor resolves it), but nobody resolves it, the session included, until it is unlocked, and only the person unlocks it. Only an open thread is locked. Locking it again keeps `locked_at` and `locked_by`; unlocking sets the three back to `false`, `null`, `null`. |
 
 Change it only while holding `state/threads.lock` (same rules as the claim lock), reading it again after
 taking the lock and writing it back whole (temp + rename).

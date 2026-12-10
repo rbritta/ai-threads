@@ -453,9 +453,47 @@ function open(options = {}) {
     return out;
   }
 
+  /** Why a locked thread is not resolved; it does not invite the session to unlock it, which is the person's. */
+  const lockedError = (t) => Object.assign(new Error(`${t.id} is locked: it is not resolved until the person unlocks it`), { code: 'ETHREADLOCKED' });
+
+  /** A locked thread is not resolved by anyone, the session through the CLI included, until it is unlocked. */
   function resolve(sid, ref, { by = 'person' } = {}) {
-    const out = registry.update(ensureSession(sid).dir, (r) => ({ ...Object.assign(needThread(r, ref), { status: 'resolved', resolved_at: iso(now()), resolved_by: by }) }));
+    const out = registry.update(ensureSession(sid).dir, (r) => {
+      const t = needThread(r, ref);
+      if (t.locked) throw lockedError(t);
+      return { ...Object.assign(t, { status: 'resolved', resolved_at: iso(now()), resolved_by: by }) };
+    });
     event('resolved', sid, { thread: out.id, by });
+    return out;
+  }
+
+  /**
+   * Locks a thread: it keeps taking messages from both sides (writing neither unlocks nor resolves it),
+   * but resolve() refuses it until unlock(). A resolved thread is reopened before it can be locked.
+   * Locking a locked thread changes nothing: who locked it, and when, stay.
+   */
+  function lock(sid, ref, { by = 'person' } = {}) {
+    let was = false;
+    const out = registry.update(ensureSession(sid).dir, (r) => {
+      const t = needThread(r, ref);
+      if (t.status === 'resolved') throw Object.assign(new Error(`${t.id} is resolved: reopen it first`), { code: 'ETHREADRESOLVED' });
+      was = t.locked === true;
+      return { ...(was ? t : Object.assign(t, { locked: true, locked_at: iso(now()), locked_by: by })) };
+    });
+    if (!was) event('locked', sid, { thread: out.id, by });
+    return out;
+  }
+
+  /** Unlocks a thread; only the person does (`by: 'session'` is refused). A thread that is not locked stays as it is. */
+  function unlock(sid, ref, { by = 'person' } = {}) {
+    if (by === 'session') throw Object.assign(new Error('only the person unlocks a thread'), { code: 'ETHREADLOCKED' });
+    let was = false;
+    const out = registry.update(ensureSession(sid).dir, (r) => {
+      const t = needThread(r, ref);
+      was = t.locked === true;
+      return { ...(was ? Object.assign(t, { locked: false, locked_at: null, locked_by: null }) : t) };
+    });
+    if (was) event('unlocked', sid, { thread: out.id, by });
     return out;
   }
 
@@ -475,14 +513,21 @@ function open(options = {}) {
     return registry.update(ensureSession(sid).dir, (r) => ({ ...Object.assign(needThread(r, which), allowed) }));
   }
 
-  /** Threads an app already numbered elsewhere, taken as they are (a one-time import when moving over). */
+  /**
+   * Threads an app already numbered elsewhere, taken as they are (a one-time import when moving over).
+   * Only an open thread is locked: a record that is resolved and locked comes in resolved, unlocked; one that
+   * resolves a thread already locked here, without unlocking it, throws ETHREADLOCKED and nothing is imported.
+   */
   function importThreads(sid, list) {
     return registry.update(ensureSession(sid).dir, (r) => list.map((x) => {
       const n = markup.threadNumber(x.n ?? x.id);
       if (!n) return null;
       const t = registry.ensure(r, n);
-      for (const k of ['title', 'title_by', 'title_at', 'type', 'alert', 'release', 'opened_by', 'key', 'ref', 'parent', 'at', 'status', 'resolved_at', 'resolved_by']) {
-        if (x[k] !== undefined) t[k] = x[k];
+      const held = t.locked === true;
+      for (const k of registry.FIELDS) if (x[k] !== undefined) t[k] = x[k];
+      if (t.status === 'resolved' && t.locked) {
+        if (held && x.locked === undefined) throw lockedError(t);
+        Object.assign(t, { locked: false, locked_at: null, locked_by: null });
       }
       return { ...t };
     }).filter(Boolean));
@@ -568,7 +613,7 @@ function open(options = {}) {
     deliver, deliverSync, notice,
     pending, claim, formatDelivery, reminder, instructionText, delivered, retract, retracted, handBack, returned,
     arm, disarm, listening, liveness, retouch: (sid) => spawnToucher(sid), tick,
-    threads, thread, openThread, log, logged, rename, resolve, reopen, setThread, importThreads,
+    threads, thread, openThread, log, logged, rename, resolve, reopen, lock, unlock, setThread, importThreads,
     answers, latestAnswer,
     sessions, events, followEvents, transcriptOf, view, replies, event,
   };

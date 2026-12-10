@@ -4,8 +4,16 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+Locked threads, and the Stop vigia in every idle session when asked. The file protocol stays version 1: the new fields are optional.
+
 ### Added
 
+- `lock(session, n, { by })` and `unlock(session, n, { by })`, with the `lock` and `unlock` commands: the person locks a thread so that nobody resolves it, the session included, until it is unlocked. A locked thread keeps taking messages from both sides, and writing in it neither unlocks nor resolves it. `resolve` throws `ETHREADLOCKED` on it (the command exits 1 with the reason, which does not tell the session to unlock it); only an open thread is locked (`ETHREADRESOLVED` otherwise), and only the person unlocks it (`by: 'session'` throws `ETHREADLOCKED`). Locking a locked thread keeps who locked it and when, and unlocking one that is not locked changes nothing; neither writes an event. `threads.json` keeps `locked`, `locked_at` and `locked_by` (optional: a thread without them is not locked), and `locked` and `unlocked` join the events.
+- `importThreads` takes the lock: a record that is resolved and locked comes in resolved and unlocked, and one that would resolve a thread locked here without unlocking it throws `ETHREADLOCKED`, importing nothing. It copies every field the protocol lists, now kept in one list in the registry.
+- `view()` returns `locked`, `lockedAt` and `lockedBy` on each thread, in the shape chat-thread's `createThreads` takes (`lock: true`, `onLock`, `onUnlock`, from chat-thread 0.14.0); the README shows the wiring.
+- Demo: chat-thread 0.14.0 (it was 0.5.4) with the padlock on each thread; Q1 starts locked.
 - `vigia.everySession` (config, default `false`): the Stop vigia stays in every idle session, not only in those ai-threads is used in. A session that went idle before its first message had only its watch, and when that watch was down the message waited for the next typed prompt (hours, in one case). The idle tick still runs only in sessions in use.
 
 ## [0.3.1] - 2026-11-14
@@ -95,7 +103,8 @@ First release.
 - The `ai-threads` command: send, list, threads, view, open, rename, resolve, reopen, retract, handback,
   answers, register, status, events, install, remove, hook.
 
-[Unreleased]: https://github.com/rbritta/ai-threads/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/rbritta/ai-threads/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/rbritta/ai-threads/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/rbritta/ai-threads/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/rbritta/ai-threads/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/rbritta/ai-threads/compare/v0.1.1...v0.2.0

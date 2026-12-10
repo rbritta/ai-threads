@@ -35,6 +35,7 @@ files touched, commits).
      key: q.key ? q.key.replace(/^c:/, 'new:') : null, // see below
      parent: q.parent ? `q${q.parent}` : null,
      status: q.resolvedAt ? 'resolved' : 'open', resolved_at: q.resolvedAt || null,
+     locked: !!q.lockedAt, locked_at: q.lockedAt || null, locked_by: q.lockedBy || null, // a lock the app kept
    })));
    at.register(sid, { instructed: true, app: 'the app' }); // it was told already
    ```
@@ -50,6 +51,7 @@ files touched, commits).
    | push to its queue | `deliverSync(sid, text, { thread: n })`; a new thread: no `thread`, `parent` for a derived one |
    | the delivery loop | nothing |
    | mark a thread resolved / reopened | `resolve(sid, n)` / `reopen(sid, n)` |
+   | lock / unlock a thread | `lock(sid, n, { by })` / `unlock(sid, n, { by })`; `resolve` throws `ETHREADLOCKED` while it is locked |
    | rename a thread | `rename(sid, n, title, { by: 'person' })` |
    | drop the queue when the session is closed for good | `pending(sid).forEach((m) => retract(sid, m.id))` |
    | "is it armed?" | `listening(sid).listening` |

@@ -257,6 +257,78 @@ test('rename, resolve, reopen and import keep the registry in order', (t) => {
   assert.deepEqual([at.thread(SID, 5).alert, at.thread(SID, 5).release], [true, 'deploy']);
 });
 
+test('a locked thread takes messages from both sides but nobody resolves it until it is unlocked', (t) => {
+  const { at } = api(t);
+  at.deliverSync(SID, 'May I push v1.2?');
+  const l = at.lock(SID, 1, { by: 'Ana' });
+  assert.deepEqual([l.locked, l.locked_by, typeof l.locked_at], [true, 'Ana', 'string']);
+  const reg = JSON.parse(fs.readFileSync(path.join(at.layout(SID).dir, 'threads.json'), 'utf8'));
+  assert.deepEqual([reg.threads[0].locked, reg.threads[0].locked_by], [true, 'Ana'], 'kept in threads.json');
+  assert.throws(() => at.resolve(SID, 1), { code: 'ETHREADLOCKED', message: 'q1 is locked: it is not resolved until the person unlocks it' });
+  assert.throws(() => at.resolve(SID, 'q1', { by: 'session' }), { code: 'ETHREADLOCKED' }, 'the session, through the CLI, is refused too');
+  at.deliverSync(SID, 'Still deciding', { thread: 1 });
+  at.log(SID, { thread: 'q1', from: 'session', text: 'I will wait.' });
+  assert.deepEqual([at.thread(SID, 1).locked, at.thread(SID, 1).status], [true, 'open'], 'writing keeps it locked and open');
+  assert.deepEqual(at.events().filter((e) => e.event === 'locked').map((e) => [e.thread, e.by]), [['q1', 'Ana']]);
+  assert.ok(!at.events().some((e) => e.event === 'resolved'), 'a refused resolve leaves no event');
+  at.unlock(SID, 1);
+  assert.deepEqual([at.thread(SID, 1).locked, at.thread(SID, 1).locked_at, at.thread(SID, 1).locked_by], [false, null, null]);
+  assert.deepEqual(at.events().filter((e) => e.event === 'unlocked').map((e) => [e.thread, e.by]), [['q1', 'person']]);
+  assert.equal(at.resolve(SID, 1).status, 'resolved', 'unlocked, it resolves as before');
+  assert.throws(() => at.lock(SID, 1), { code: 'ETHREADRESOLVED', message: 'q1 is resolved: reopen it first' });
+  assert.equal(at.deliverSync(SID, 'new one').n, 2);
+  assert.equal(at.thread(SID, 2).locked, false, 'a new thread is not locked');
+  at.importThreads(SID, [{ n: 5, title: 'Held', locked: true, locked_by: 'Ana' }]);
+  assert.throws(() => at.resolve(SID, 5), { code: 'ETHREADLOCKED' }, 'an imported lock holds');
+  assert.throws(() => at.lock(SID, 'ide'), { code: 'EBADTHREAD' });
+});
+
+test('lock and unlock leave a thread already so as it is; only the person unlocks; a refused lock leaves no trace', (t) => {
+  const { at } = api(t);
+  at.deliverSync(SID, 'May I push v1.2?');
+  const first = at.lock(SID, 1, { by: 'Ana' });
+  const again = at.lock(SID, 1, { by: 'session' });
+  assert.deepEqual([again.locked_by, again.locked_at], ['Ana', first.locked_at], 'who locked it, and when, stay');
+  assert.throws(() => at.unlock(SID, 1, { by: 'session' }), { code: 'ETHREADLOCKED', message: 'only the person unlocks a thread' });
+  assert.equal(at.thread(SID, 1).locked, true, 'the session did not unlock it');
+  at.unlock(SID, 1, { by: 'Ana' });
+  at.unlock(SID, 1);
+  const seen = (name) => at.events().filter((e) => e.event === name).map((e) => [e.thread, e.by]);
+  assert.deepEqual([seen('locked'), seen('unlocked')], [[['q1', 'Ana']], [['q1', 'Ana']]], 'one event each');
+  at.resolve(SID, 1);
+  assert.throws(() => at.lock(SID, 1), { code: 'ETHREADRESOLVED' });
+  assert.deepEqual([at.thread(SID, 1).locked, seen('locked').length], [false, 1], 'the refused lock changed nothing');
+  at.reopen(SID, 1);
+  at.setThread(SID, 1, { ref: 'conv-9' });
+  assert.equal(at.lock(SID, { ref: 'conv-9' }).locked, true, "by the app's own id");
+  at.reopen(SID, 1);
+  assert.equal(at.thread(SID, 1).locked, true, 'reopening an open thread keeps the lock');
+  assert.equal(at.unlock(SID, { ref: 'conv-9' }).locked, false);
+});
+
+test('an import does not resolve a locked thread, and a record resolved and locked comes in resolved, unlocked', (t) => {
+  const { at } = api(t);
+  at.deliverSync(SID, 'May I push?');
+  at.lock(SID, 1, { by: 'Ana' });
+  assert.throws(() => at.importThreads(SID, [{ n: 2, title: 'Other' }, { n: 1, status: 'resolved' }]), { code: 'ETHREADLOCKED' });
+  assert.deepEqual([at.threads(SID).length, at.thread(SID, 1).status, at.thread(SID, 1).locked], [1, 'open', true], 'nothing was imported');
+  at.importThreads(SID, [{ n: 1, status: 'resolved', locked: false }]);
+  assert.deepEqual([at.thread(SID, 1).status, at.thread(SID, 1).locked], ['resolved', false], 'a record that unlocks it may resolve it');
+  const [t3] = at.importThreads(SID, [{ n: 3, status: 'resolved', locked: true, locked_by: 'Ana', locked_at: '2026-11-14T10:00:00.000Z' }]);
+  assert.deepEqual([t3.status, t3.locked, t3.locked_by, t3.locked_at], ['resolved', false, null, null], 'only an open thread is locked');
+});
+
+test('a threads.json from before 0.4, without the lock fields, is read as not locked', (t) => {
+  const { at } = api(t);
+  at.deliverSync(SID, 'Old thread');
+  const file = path.join(at.layout(SID).dir, 'threads.json');
+  const reg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const x of reg.threads) { delete x.locked; delete x.locked_at; delete x.locked_by; }
+  fs.writeFileSync(file, JSON.stringify(reg));
+  assert.deepEqual([at.view(SID).threads[0].locked, at.view(SID).threads[0].lockedAt, at.view(SID).threads[0].lockedBy], [false, null, null]);
+  assert.equal(at.resolve(SID, 1).status, 'resolved');
+});
+
 test('followEvents sees what other writers append', async (t) => {
   const { at } = api(t);
   const seen = [];

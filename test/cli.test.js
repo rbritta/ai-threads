@@ -49,6 +49,24 @@ test('threads, rename, resolve, reopen, view', async (t) => {
   assert.deepEqual([v.threads[0].title, v.threads[0].status, v.threads[0].state], ['Better title', 'open', 'queued']);
 });
 
+test('lock and unlock: a locked thread is listed so, and resolve refuses it with exit 1', async (t) => {
+  const { run } = cli(t);
+  await run(['send', SID, 'May I push?']);
+  assert.equal((await run(['lock', SID, '1', '--by', 'Ana'])).code, 0);
+  assert.match((await run(['threads', SID])).out, /^Q1 {2}open {2}locked {2}May I push\?\n$/);
+  const r = await run(['resolve', SID, '1', '--by', 'session']);
+  assert.deepEqual([r.code, r.err], [1, 'ai-threads resolve: q1 is locked: it is not resolved until the person unlocks it\n']);
+  assert.equal((await run(['view', SID])).json().threads[0].locked, true);
+  assert.deepEqual((await run(['threads', SID, '--json'])).json().map((x) => [x.locked, x.locked_by]), [[true, 'Ana']]);
+  const u = await run(['unlock', SID, '1', '--by', 'session']);
+  assert.deepEqual([u.code, u.err], [1, 'ai-threads unlock: only the person unlocks a thread\n']);
+  await run(['unlock', SID, '1']);
+  assert.equal((await run(['resolve', SID, '1'])).code, 0);
+  assert.match((await run(['threads', SID])).out, /^Q1 {2}resolved {2}May I push\?\n$/);
+  const l = await run(['lock', SID, '1']);
+  assert.deepEqual([l.code, l.err], [1, 'ai-threads lock: q1 is resolved: reopen it first\n']);
+});
+
 test('open an ask by the session, answer it, read the answer back', async (t) => {
   const { root, run } = cli(t);
   const f = path.join(root, 'ask.txt');

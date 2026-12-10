@@ -24,6 +24,9 @@
   --ct-focus: #4f8f7e;
   --ct-send: #2f6f5e;
   --ct-send-icon: #e6f3ee;
+  --ct-camera: #ff2e74;
+  --ct-image: #8c6cff;
+  --ct-file: #4c9bf0;
   --ct-alert: #f85149;
   --ct-day: #151a20;
   --ct-chip: #12171d;
@@ -36,6 +39,28 @@
   --ct-max-width: min(86%, 680px);
   --ct-clamp: 7.4em;
   --ct-note-meta: inline-flex;
+  /* tables, the buttons inside a message and the pinned message */
+  --ct-ok: #3fb950;
+  --ct-ok-tint: rgba(63, 185, 80, .08);
+  --ct-ok-edge: rgba(63, 185, 80, .44);
+  --ct-warn: #e3b341;
+  --ct-warn-tint: rgba(227, 179, 65, .08);
+  --ct-warn-edge: rgba(227, 179, 65, .44);
+  --ct-row-wait: rgba(227, 179, 65, .05);
+  --ct-row-edit: rgba(88, 166, 255, .09);
+  --ct-said: #67d4e0;
+  --ct-cell: var(--ct-muted);
+  --ct-cell-strong: var(--ct-text);
+  --ct-line: var(--ct-theirs-border);
+  --ct-pinned: var(--ct-field);
+  --ct-pinned-head: var(--ct-day);
+  --ct-pinned-border: var(--ct-field-border);
+  /* a file's card: its background, and the color of its icon by what it is */
+  --ct-filecard: rgba(127, 127, 127, .14);
+  --ct-filecard-hover: rgba(127, 127, 127, .24);
+  --ct-file-pdf: #f0606a;
+  --ct-file-sheet: #3fb950;
+  --ct-file-doc: #58a6ff;
 
   display: flex;
   flex-direction: column;
@@ -273,9 +298,316 @@
 }
 .ct-send:disabled { opacity: .35; transform: scale(.92); cursor: default; }
 .ct-send svg { width: 18px; height: 18px; margin-left: 2px; fill: var(--ct-send-icon); }
+
+/* the + left of the box, its menu, and the camera over the page */
+.ct-row { position: relative; }
+.ct-attach {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ct-muted);
+  cursor: pointer;
+}
+.ct-attach:hover, .ct-attach[aria-expanded="true"] { color: var(--ct-text); }
+.ct-attach svg { width: 22px; height: 22px; }
+.ct-attach[aria-expanded="true"] svg { transform: rotate(45deg); }
+.ct-menu {
+  position: absolute;
+  bottom: 46px;
+  left: 0;
+  z-index: 5;
+  min-width: 170px;
+  padding: 6px;
+  border: 1px solid var(--ct-theirs-border);
+  border-radius: 12px;
+  background: var(--ct-theirs);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.ct-menu[hidden] { display: none; }
+.ct-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ct-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.ct-menu-item:hover, .ct-menu-item:focus-visible { background: var(--ct-code); }
+.ct-menu-icon { display: grid; place-items: center; width: 22px; height: 22px; }
+.ct-menu-icon svg { width: 20px; height: 20px; fill: currentColor; }
+.ct-menu-icon--camera { color: var(--ct-camera); }
+.ct-menu-icon--image { color: var(--ct-image); }
+.ct-menu-icon--file { color: var(--ct-file); }
+.ct-file, .ct-pick, .ct-pickfile { display: none; }
+.ct-cam {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: #0b0e11;
+  color: #e6edf3;
+  /* always dark, whatever the thread's theme: the photo reads best on black */
+  --ct-text: #e6edf3;
+  --ct-muted: #98a1ab;
+  --ct-field: #141920;
+  --ct-field-border: #2a323d;
+  --ct-focus: #4f8f7e;
+}
+.ct-img {
+  display: block;
+  max-width: 100%;
+  margin: 2px 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+}
+.ct-img img { display: block; height: auto; max-width: 280px; max-height: 280px; object-fit: cover; background: var(--ct-code); }
+/* with its size known, the room is kept while it loads (the width and height already fit 280 px) */
+.ct-img img[width] { max-height: none; }
+.ct-img img:not([width]) { min-width: 80px; min-height: 80px; }
+@media (max-width: 400px) {
+  .ct-img img { max-width: 220px; }
+  .ct-img img:not([width]) { max-height: 220px; }
+}
+.ct-img:focus-visible { outline: 2px solid var(--ct-focus); outline-offset: 2px; }
+
+/* a file in the bubble (a link that opens it, once it has a URL), and the one waiting above the box */
+.ct-filecard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(100%, 340px);
+  margin: 2px 0 6px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 10px;
+  background: var(--ct-filecard);
+  color: var(--ct-text);
+}
+.ct a.ct-filecard, .ct a.ct-filecard:hover { color: var(--ct-text); }
+.ct a.ct-filecard:hover { background: var(--ct-filecard-hover); }
+.ct a.ct-filecard:focus-visible { outline: 2px solid var(--ct-focus); outline-offset: 2px; }
+.ct-filecard-icon { display: grid; flex: none; place-items: center; width: 32px; height: 36px; color: var(--ct-muted); }
+.ct-filecard-icon svg { width: 32px; height: 32px; fill: currentColor; }
+.ct-filecard-icon--pdf { color: var(--ct-file-pdf); }
+.ct-filecard-icon--sheet { color: var(--ct-file-sheet); }
+.ct-filecard-icon--doc { color: var(--ct-file-doc); }
+.ct-filecard-mark { fill: #fff; }
+.ct-filecard-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.ct-filecard-name { overflow: hidden; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ct-filecard-meta { color: var(--ct-muted); font-size: 12px; }
+.ct-msg--note > .ct-filecard { margin-bottom: 8px; }
+.ct-attached { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.ct-attached .ct-filecard { min-width: 0; margin: 0; border: 1px solid var(--ct-field-border); background: var(--ct-field); }
+.ct-attached-remove { display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ct-muted); cursor: pointer; }
+.ct-attached-remove:hover, .ct-attached-remove:focus-visible { color: var(--ct-text); }
+.ct-attached-remove svg { width: 18px; height: 18px; }
+.ct-refused { margin: 0 0 8px; color: var(--ct-alert); font-size: 13px; }
+/* a file dragged over the thread: it can be dropped here */
+.ct.ct-dropping { outline: 2px dashed var(--ct-focus); outline-offset: 4px; border-radius: 12px; }
+.ct-viewer .ct-cam-view { padding-bottom: 16px; cursor: zoom-out; }
+.ct-viewer-img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; cursor: default; }
+.ct-cam-top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; font-size: 15px; }
+.ct-cam-close { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.ct-cam-close svg { width: 22px; height: 22px; }
+.ct-cam-view { display: grid; flex: 1; place-items: center; min-height: 0; padding: 0 16px; }
+.ct-cam-video, .ct-cam-shot { display: block; max-width: 100%; max-height: 100%; border-radius: 8px; }
+.ct-cam-video[hidden], .ct-cam-shot[hidden], .ct-cam-foot[hidden] { display: none; }
+.ct-cam-foot { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; }
+.ct-cam-take { width: 64px; height: 64px; border: 4px solid #e6edf3; border-radius: 50%; background: var(--ct-camera); cursor: pointer; }
+.ct-cam-retake { padding: 8px; border: 0; background: none; color: #98a1ab; font: inherit; font-size: 13px; cursor: pointer; }
+.ct-cam-foot .ct-field { max-width: 640px; }
+.ct-cam-caption {
+  flex: 1;
+  height: 1.45em;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ct-text);
+  font: inherit;
+  font-size: var(--ct-input-size);
+  line-height: 1.45;
+  resize: none;
+}
+.ct-cam-caption::placeholder { color: var(--ct-muted); opacity: 1; }
 .ct-toggles { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 4px 0; color: var(--ct-muted); font-size: 12.5px; }
 .ct-toggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .ct button:focus-visible, .ct-toggles input:focus-visible { outline: 2px solid var(--ct-focus); outline-offset: 2px; }
+
+/* tables (GFM): the body of a message as a table, and on a phone as cards */
+.ct-table { margin: 4px 0 6px; overflow-x: auto; }
+.ct-table table { width: 100%; border-collapse: collapse; }
+.ct-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ct-line);
+  color: var(--ct-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ct-table td {
+  padding: 14px 8px;
+  border-top: 1px solid var(--ct-line);
+  color: var(--ct-cell);
+  line-height: 1.5;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.ct-table th[align="right"], .ct-table td[align="right"] { text-align: right; }
+.ct-table th[align="center"], .ct-table td[align="center"] { text-align: center; }
+.ct-table tbody tr:first-child td { border-top: 0; }
+/* plain text is the quiet part of a cell, bold the value, italics what someone said */
+.ct-table td strong { color: var(--ct-cell-strong); font-weight: 500; }
+.ct-table td:first-child strong { font-weight: 600; }
+.ct-table td em { color: var(--ct-said); }
+.ct-table del, .ct-pinned-body del { color: var(--ct-muted); text-decoration-color: var(--ct-alert); }
+/* a row waiting for an answer, the row being answered in the box, and the rows that continue a row */
+.ct-table tr.ct-tr--waiting td { background: var(--ct-row-wait); }
+.ct-table tr.ct-tr--editing td { background: var(--ct-row-edit); }
+.ct-table tr.ct-tr--editing td:first-child { box-shadow: inset 3px 0 var(--ct-link); }
+.ct-table tr.ct-tr--foot td { padding-top: 0; padding-bottom: 14px; border-top: 0; }
+.ct-table tr.ct-tr--continued td { padding-bottom: 10px; }
+.ct-table td.ct-td--actions { width: 1%; white-space: nowrap; }
+
+/* buttons inside a message: [label](reply:text) sends, [label](fill:text) writes in the box */
+.ct-reply { margin: 0 4px 4px 0; padding: 3px 10px; font-size: 12.5px; line-height: 1.4; opacity: 1; vertical-align: middle; }
+.ct-reply[data-fill] { border-style: dashed; color: var(--ct-muted); }
+button.ct-reply:hover { border-color: var(--ct-muted); }
+.ct-reply--off { cursor: default; }
+/* a one-symbol label is a round icon: ✓ (sends) green; ✎ (writes) yellow while its row waits, green once it is decided */
+.ct-chip--icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 14px;
+  line-height: 1;
+}
+.ct-chip--icon svg { width: 14px; height: 14px; fill: currentColor; }
+.ct-chip--icon.ct-reply,
+.ct-table tr:not(.ct-tr--waiting) .ct-chip--icon.ct-reply[data-fill],
+.ct-body :is(p, li) > .ct-chip--icon.ct-reply[data-fill] { border: 1px solid var(--ct-ok-edge); background: var(--ct-ok-tint); color: var(--ct-ok); }
+.ct-chip--icon.ct-reply[data-fill] { border: 1px solid var(--ct-warn-edge); background: var(--ct-warn-tint); color: var(--ct-warn); }
+button.ct-chip--icon.ct-reply:hover { border-color: currentColor; }
+/* the row's foot: the other side's suggestions, dashed pills as wide as their words */
+.ct-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ct-actions .ct-reply { margin: 0; padding: 4px 12px; border-style: dashed; border-color: var(--ct-muted); font-size: 13px; }
+.ct-actions button.ct-reply:hover { border-style: solid; }
+.ct-reply-pending { display: inline-flex; align-items: center; gap: 5px; color: var(--ct-muted); font-size: 12.5px; }
+.ct-reply-pending svg { width: 14px; height: 14px; flex: none; }
+
+/* the pinned message, above the box: rewritten in place; "See the original" and "See the markdown" */
+.ct-pinned {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--ct-pinned-border);
+  border-radius: 12px;
+  background: var(--ct-pinned);
+  font-size: 13px;
+}
+.ct-pinned-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ct-pinned-border);
+  background: var(--ct-pinned-head);
+  color: var(--ct-muted);
+  font-size: 12px;
+}
+.ct-pinned-label { flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.ct-pinned-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-pinned-view {
+  flex: none;
+  padding: 1px 9px;
+  border: 1px solid var(--ct-pinned-border);
+  border-radius: 6px;
+  background: none;
+  color: var(--ct-muted);
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ct-pinned-hint + .ct-pinned-view { margin-left: auto; }
+.ct-pinned-view[aria-pressed="true"] { border-color: var(--ct-link); color: var(--ct-text); }
+.ct-pinned-body { padding: 10px 12px 12px; }
+.ct-pinned-body p { margin: 0 0 8px; }
+.ct-pinned-body .ct-table { margin: 0; }
+/* the lines after a table are its notes */
+.ct-pinned-body .ct-table ~ p { margin-top: 10px; color: var(--ct-muted); font-size: 12.5px; line-height: 2; }
+.ct-pinned-source {
+  margin: 0;
+  max-height: 340px;
+  padding: 10px 12px;
+  overflow: auto;
+  background: var(--ct-pre);
+  font: 12px/1.5 var(--ct-mono);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.ct-pinned-body[hidden], .ct-pinned-source[hidden] { display: none; }
+
+/* a phone: a table of three or more columns becomes cards. The first two cells share the card's
+   first line ("4 · 15:44"), the third is its body, and from the fourth on each cell has its
+   column's name above it, except the cells that only hold buttons. */
+@media (max-width: 700px) {
+  .ct-pinned-hint { display: none; }
+  .ct-table--cards thead { display: none; }
+  .ct-table--cards table, .ct-table--cards tbody, .ct-table--cards tr, .ct-table--cards td { display: block; }
+  .ct-table--cards tbody tr { padding: 14px 4px 12px; border-top: 1px solid var(--ct-line); }
+  .ct-table--cards tbody tr:first-child { border-top: 0; }
+  .ct-table--cards tbody tr.ct-tr--foot { padding-top: 0; padding-bottom: 14px; border-top: 0; }
+  .ct-table--cards tbody tr.ct-tr--continued { padding-bottom: 8px; }
+  .ct-table--cards tr.ct-tr--foot td:empty { display: none; }
+  .ct-table--cards tr.ct-tr--waiting { background: var(--ct-row-wait); }
+  .ct-table--cards tr.ct-tr--editing { background: var(--ct-row-edit); box-shadow: inset 3px 0 var(--ct-link); }
+  .ct-table--cards tbody td,
+  .ct-table--cards tr.ct-tr--waiting td,
+  .ct-table--cards tr.ct-tr--editing td,
+  .ct-table--cards tr.ct-tr--editing td:first-child,
+  .ct-table--cards tr.ct-tr--foot td,
+  .ct-table--cards tr.ct-tr--continued td { padding: 2px 4px; border: 0; background: none; box-shadow: none; text-align: left; }
+  .ct-table--cards td:nth-child(1), .ct-table--cards td:nth-child(2) { display: inline-block; color: var(--ct-muted); font-weight: 600; }
+  .ct-table--cards td:nth-child(1)::after { content: " ·"; }
+  .ct-table--cards td:nth-child(n+3)::before {
+    content: attr(data-col);
+    display: block;
+    margin-top: 4px;
+    color: var(--ct-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+  }
+  .ct-table--cards td:nth-child(3)::before, .ct-table--cards td.ct-td--actions::before, .ct-table--cards td[data-col=""]::before { display: none; }
+  .ct-table--cards td.ct-td--actions { width: auto; white-space: normal; }
+}
 
 /* the light WhatsApp look: for previews of what the other phone will show. Its muted text,
    links and focus are a shade darker than WhatsApp's own, to pass WCAG AA on the bubbles and on
@@ -301,6 +633,20 @@
   --ct-chip: #ffffff;
   --ct-code: rgba(11, 20, 26, .06);
   --ct-pre: rgba(11, 20, 26, .05);
+  --ct-ok: #1a7f37;
+  --ct-ok-tint: rgba(26, 127, 55, .07);
+  --ct-ok-edge: rgba(26, 127, 55, .4);
+  --ct-warn: #8a5c00;
+  --ct-warn-tint: rgba(154, 103, 0, .08);
+  --ct-warn-edge: rgba(154, 103, 0, .4);
+  --ct-row-wait: rgba(212, 167, 44, .1);
+  --ct-row-edit: rgba(9, 105, 218, .07);
+  --ct-said: #0b7285;
+  --ct-filecard: rgba(31, 35, 40, .06);
+  --ct-filecard-hover: rgba(31, 35, 40, .11);
+  --ct-file-pdf: #cf222e;
+  --ct-file-sheet: #1a7f37;
+  --ct-file-doc: #0969da;
   --ct-font-size: 14.2px;
   color-scheme: light;
 }
@@ -351,6 +697,20 @@
   --ct-chip: #ffffff;
   --ct-code: rgba(31, 35, 40, .08);
   --ct-pre: rgba(31, 35, 40, .05);
+  --ct-ok: #1a7f37;
+  --ct-ok-tint: rgba(26, 127, 55, .07);
+  --ct-ok-edge: rgba(26, 127, 55, .4);
+  --ct-warn: #8a5c00;
+  --ct-warn-tint: rgba(154, 103, 0, .08);
+  --ct-warn-edge: rgba(154, 103, 0, .4);
+  --ct-row-wait: rgba(212, 167, 44, .1);
+  --ct-row-edit: rgba(9, 105, 218, .07);
+  --ct-said: #0b7285;
+  --ct-filecard: rgba(31, 35, 40, .06);
+  --ct-filecard-hover: rgba(31, 35, 40, .11);
+  --ct-file-pdf: #cf222e;
+  --ct-file-sheet: #1a7f37;
+  --ct-file-doc: #0969da;
   color-scheme: light;
 }
 
@@ -386,6 +746,20 @@
     --ct-chip: #ffffff;
     --ct-code: rgba(31, 35, 40, .08);
     --ct-pre: rgba(31, 35, 40, .05);
+    --ct-ok: #1a7f37;
+    --ct-ok-tint: rgba(26, 127, 55, .07);
+    --ct-ok-edge: rgba(26, 127, 55, .4);
+    --ct-warn: #8a5c00;
+    --ct-warn-tint: rgba(154, 103, 0, .08);
+    --ct-warn-edge: rgba(154, 103, 0, .4);
+    --ct-row-wait: rgba(212, 167, 44, .1);
+    --ct-row-edit: rgba(9, 105, 218, .07);
+    --ct-said: #0b7285;
+    --ct-filecard: rgba(31, 35, 40, .06);
+    --ct-filecard-hover: rgba(31, 35, 40, .11);
+    --ct-file-pdf: #cf222e;
+    --ct-file-sheet: #1a7f37;
+    --ct-file-doc: #0969da;
     color-scheme: light;
   }
 }
@@ -411,6 +785,9 @@
   --ct-th-earlier: #c4bdff;
   --ct-th-earlier-border: #4b4390;
   --ct-th-ai-soft: rgba(163, 113, 247, .12);
+  --ct-th-lock: #d1495b;
+  --ct-th-lock-soft: rgba(209, 73, 91, .1);
+  --ct-th-lock-hover: rgba(209, 73, 91, .18);
   --ct-th-av-1: #2f81f7;
   --ct-th-av-2: #9e6a03;
   --ct-th-av-3: #8957e5;
@@ -450,6 +827,14 @@
 .ct-th-ic { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 7px; border: 0; padding: 0; background: none; color: var(--ct-th-muted); cursor: pointer; }
 .ct-th-ic:hover { color: var(--ct-th-text); background: var(--ct-th-hover); }
 .ct-th-ic svg { width: 17px; height: 17px; }
+/* the lock: a plain padlock beside Resolve; locked, a red one with a thin red frame on a light red wash takes Resolve's place */
+.ct-th-lock:hover { color: var(--ct-th-lock); }
+.ct-th-unlock { color: var(--ct-th-lock); background: var(--ct-th-lock-soft); box-shadow: inset 0 0 0 1px var(--ct-th-lock); }
+.ct-th-unlock:hover { color: var(--ct-th-lock); background: var(--ct-th-lock-hover); }
+.ct-th-unlock--off { cursor: default; }
+.ct-th-unlock--off:hover { background: var(--ct-th-lock-soft); }
+/* a locked thread's reply buttons send nothing until the unlock (threads.js stops the click); fill: ones still fill the box */
+.ct-th--locked .ct-reply:not(.ct-reply--off):not([data-fill]) { opacity: .5; cursor: default; }
 .ct-th-chev { width: 18px; height: 18px; color: var(--ct-th-muted); margin-left: 2px; transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
 .ct-th--open .ct-th-chev { transform: rotate(180deg); }
 .ct-th-rename-input {
@@ -471,12 +856,22 @@
 .ct-th-new[hidden] { display: none; }
 .ct-th-new .ct-list { display: none; }
 .ct-th-branch {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin-left: 6px; padding: 0;
-  border: 1px solid var(--ct-th-border); border-radius: 50%; background: none; color: var(--ct-th-ai); cursor: pointer;
+  /* Send's twin with the colors swapped: the same size and baseline, Send's icon color as its face */
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 1px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--ct-send-icon); color: var(--ct-send); cursor: pointer;
+  transition: opacity .15s, transform .15s;
 }
-.ct-th-branch:hover:not(:disabled) { background: var(--ct-th-ai-soft); }
-.ct-th-branch:disabled { color: var(--ct-th-idle); cursor: default; }
+.ct-th-branch:disabled { opacity: .35; transform: scale(.92); cursor: default; }
 .ct-th-branch svg { width: 18px; height: 18px; }
+
+/* resize: true: the grip under an open thread. Pulled down, its list shows more; pushed up, less. */
+.ct-threads--resize .ct-th-body { padding-bottom: 0; }
+.ct-th-grip { display: flex; align-items: center; justify-content: center; height: 14px; margin-top: 2px; border-radius: 0 0 9px 9px; cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ct-th-grip::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--ct-th-muted); opacity: .6; transition: opacity .15s, width .15s; }
+.ct-th-grip:hover::before, .ct-th-grip--on::before { opacity: 1; width: 48px; }
+.ct-th-grip--on::before { background: var(--ct-th-focus); }
+.ct-th-grip:focus-visible { outline: 2px solid var(--ct-th-focus); outline-offset: -2px; }
+@media (pointer: coarse) { .ct-th-grip { height: 24px; } }
 
 /* conversation header: avatars, a check once resolved, the state as a dot */
 .ct-th-av { display: flex; }
@@ -521,6 +916,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ct-th-activity::before, .ct-th-state--busy .ct-th-dot { animation: none; }
   .ct-th-chev { transition: none; }
+  .ct-th-branch { transition: opacity .15s; }
+  .ct-th-branch:disabled { transform: none; }
+  .ct-th-grip::before { transition: none; }
 }
 
 .ct-threads--light,
@@ -542,6 +940,9 @@
   --ct-th-earlier: #5847d4;
   --ct-th-earlier-border: #b3a8f5;
   --ct-th-ai-soft: rgba(130, 80, 223, .1);
+  --ct-th-lock: #cf222e;
+  --ct-th-lock-soft: rgba(207, 34, 46, .08);
+  --ct-th-lock-hover: rgba(207, 34, 46, .14);
 }
 @media (prefers-color-scheme: light) {
   :where(:root:not([data-theme="dark"])) .ct-threads--auto {
@@ -562,6 +963,9 @@
     --ct-th-earlier: #5847d4;
     --ct-th-earlier-border: #b3a8f5;
     --ct-th-ai-soft: rgba(130, 80, 223, .1);
+    --ct-th-lock: #cf222e;
+    --ct-th-lock-soft: rgba(207, 34, 46, .08);
+    --ct-th-lock-hover: rgba(207, 34, 46, .14);
   }
 }
 

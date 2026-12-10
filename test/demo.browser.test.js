@@ -101,6 +101,26 @@ test('what the session writes is split by its marks: more in Q1, and a thread it
   await ctx.close();
 });
 
+test('Q1 is locked: the red padlock stands where Resolve was, nobody resolves it, and its unlock gives Resolve back', async (t) => {
+  if (!browser) return t.skip(skip);
+  const { p, ctx, errors } = await page();
+  const q1 = thread(p, 1);
+  assert.match(await q1.getAttribute('class'), /ct-th--locked/, 'locked in the made-up past');
+  assert.equal(await q1.locator('.ct-th-resolve').count(), 0, 'no Resolve while locked');
+  const refused = await p.evaluate(() => { try { window.demo.at.resolve(window.demo.SID, 1, { by: 'session' }); return 'resolved'; } catch (err) { return err.code; } });
+  assert.equal(refused, 'ETHREADLOCKED', 'the session is refused too');
+  await q1.locator('.ct-th-unlock').click();
+  assert.equal(await p.evaluate(() => window.demo.at.thread(window.demo.SID, 1).locked), false, 'the padlock unlocks it in threads.json');
+  await q1.locator('.ct-th-resolve').click();
+  assert.equal(await p.evaluate(() => window.demo.at.thread(window.demo.SID, 1).status), 'resolved');
+  assert.equal(await p.locator('#threads .ct-th-more').textContent(), 'Show 2 resolved');
+  await thread(p, 3).locator('.ct-th-lock').click();
+  assert.deepEqual(await p.evaluate(() => [window.demo.at.thread(window.demo.SID, 3).locked, window.demo.at.events().filter((e) => e.event === 'locked').map((e) => e.thread)]), [true, ['q1', 'q3']]);
+  assert.equal(await thread(p, 3).locator('.ct-th-resolve').count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('the box at the bottom opens a thread; the session answers it', async (t) => {
   if (!browser) return t.skip(skip);
   const { p, ctx, errors } = await page();

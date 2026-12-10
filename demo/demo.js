@@ -164,6 +164,7 @@ function past() {
   $('wrote').textContent = last;
   minutes(4);
   at.resolve(SID, 2);
+  at.lock(SID, 1); // the person checks staging before Q1 is closed: nobody resolves it until the red padlock unlocks it
   shift = 0;
   // from here on, Claude Code's watch on the signal drives the session
   for (const file of watch) fs.watch(file, signalled);
@@ -219,6 +220,10 @@ box = createThreads($('threads'), {
   },
   onResolve: (id) => { at.resolve(SID, id); refresh(); },
   onReopen: (id) => { at.reopen(SID, id); refresh(); },
+  // the padlock beside Resolve: a locked thread takes messages, but neither side resolves it until it is unlocked
+  lock: true,
+  onLock: (id) => { at.lock(SID, id); refresh(); },
+  onUnlock: (id) => { at.unlock(SID, id); refresh(); },
   onRename: (id, title) => { at.rename(SID, id, title, { by: 'person' }); refresh(); },
 });
 

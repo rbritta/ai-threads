@@ -146,6 +146,7 @@ function build(api, sid, opts = {}) {
       at: t.at || (messages[0] || {}).at || null,
       status: t.status === 'resolved' ? 'resolved' : 'open',
       resolvedAt: t.resolved_at || null, resolvedBy: t.resolved_by || null,
+      locked: !!t.locked, lockedAt: t.locked ? t.locked_at || null : null, lockedBy: t.locked ? t.locked_by || null : null,
       state, tone: TONE[state] || 'idle', label: labels[state] || '',
       activity: state === 'working' ? (act ? `${act.name}${act.text ? ` · ${act.text}` : ''}` : labels.thinking) : '',
       origin: origins[t.opened_by] || '',

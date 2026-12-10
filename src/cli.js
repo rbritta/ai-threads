@@ -22,6 +22,7 @@ const HELP = `ai-threads: threads between a person and one AI coding session.
   ai-threads open <session> [text | --file F] --title T [--by session|person] [--type T] [--alert]
                   [--release K[,K2]] [--parent N] [--ref R]   open a thread (an ask, when by the session)
   ai-threads rename <session> <n> <title> | resolve <session> <n> | reopen <session> <n>
+  ai-threads lock <session> <n> | unlock <session> <n>   a locked thread is not resolved until unlocked
   ai-threads retract <session> <id> [--reason T]   take back a message still pending
   ai-threads handback <session> [--to S]        move what the session never read
   ai-threads answers <session> [--release K] [--since ISO] [--json]
@@ -115,7 +116,7 @@ async function main(argv = process.argv.slice(2), io = {}) {
       case 'threads': {
         const list = at.threads(args[0]);
         if (f.json) json(list);
-        else for (const t of list) out(`Q${t.n}  ${t.status}${t.alert ? '  !' : ''}${t.release ? `  [${t.release}]` : ''}  ${t.title || ''}\n`);
+        else for (const t of list) out(`Q${t.n}  ${t.status}${t.locked ? '  locked' : ''}${t.alert ? '  !' : ''}${t.release ? `  [${t.release}]` : ''}  ${t.title || ''}\n`);
         return 0;
       }
       case 'view':
@@ -134,6 +135,8 @@ async function main(argv = process.argv.slice(2), io = {}) {
       case 'rename': { const [sid, n, ...words] = args; at.rename(sid, n, words.join(' ') || f.title, { by: f.by || 'person' }); return 0; }
       case 'resolve': at.resolve(args[0], args[1], { by: f.by || 'person' }); return 0;
       case 'reopen': at.reopen(args[0], args[1]); return 0;
+      case 'lock': at.lock(args[0], args[1], { by: f.by || 'person' }); return 0;
+      case 'unlock': at.unlock(args[0], args[1], { by: f.by || 'person' }); return 0;
       case 'retract': {
         const ok = at.retract(args[0], args[1], { reason: f.reason || null });
         out(ok ? 'retracted\n' : 'not pending\n');
