@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
+A stuck session, the one whose last turn the person cut short in the IDE: the view says so, the hooks can hold its messages, and an app can hand them over as a turn of the person's own. The file protocol stays version 1.
+
 ### Added
 
 - A thread is `stuck`, with a `notice` (`labels.stuck`), when the person interrupted the session's last turn in the IDE, has typed nothing there since, and sent it a message after that; the view's session carries `interruptedAt`, `stuckAt` and `stuck`. Claude Code tells the model, on every wake in that state, that the person has not written and that it must not act: the session offers instead of doing, until a prompt of the person's own reaches it. An app shows the notice on the thread, so the message is not delivered in silence. From `ai-threads/claude-code`, `transcript.interruption(file)` gives `{ at, entrypoint }` of the cut, `interruptedAt(file)` its time and `stuckAt(file)` its time where it holds the session: not in a run through the SDK (the marker's `entrypoint` starts with `sdk-`), where Claude Code adds no such reminder.
@@ -122,7 +126,8 @@ First release.
 - The `ai-threads` command: send, list, threads, view, open, rename, resolve, reopen, retract, handback,
   answers, register, status, events, install, remove, hook.
 
-[Unreleased]: https://github.com/rbritta/ai-threads/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/rbritta/ai-threads/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/rbritta/ai-threads/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rbritta/ai-threads/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/rbritta/ai-threads/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/rbritta/ai-threads/compare/v0.2.0...v0.3.0
