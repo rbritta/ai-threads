@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format is based on 
 - `claim(session, { via, ids })` takes only the messages in `ids`, for an app that handed them to the session itself; the others stay pending.
 - No hook acts in a process started with `AI_THREADS_HOOKS=off`, so a turn an app runs with the messages as its prompt does not get them a second time from the prompt hook.
 
+### Changed
+
+- The workflows run on `actions/checkout` 7, `actions/setup-node` 7, `actions/configure-pages` 6, `actions/upload-pages-artifact` 5 and `actions/deploy-pages` 5, and the browser test on `playwright-core` 1.66.0.
+
 ### Fixed
 
 - `status`, `install` and `remove` find the Claude Code settings through the environment `main` was given (`CLAUDE_CONFIG_DIR`), not only the process's own.
