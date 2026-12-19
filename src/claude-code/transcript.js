@@ -7,14 +7,22 @@
  *   a person's turn without marks    text typed straight into the session: thread key `ide`
  *   the session's text               split by the marks it wrote (markup.parseReply)
  *
- * Skipped: subagents (isSidechain), meta entries, tool results, task notifications with no marks,
- * slash commands, synthetic replies. Tool calls become the activity of the reply that follows them,
+ * Skipped: subagents (isSidechain), meta entries, tool results, what Claude Code says did not come from the
+ * person (an entry whose `origin` is not `human`: a task notification, another session, a schedule) unless it
+ * carries marks, the "[Request interrupted by user" marker, slash commands, synthetic replies. Tool calls become the activity of the reply that follows them,
  * by their description only, never the command (it may carry a secret). Nothing here calls a model.
  */
 const fs = require('fs');
 const path = require('path');
 const markup = require('../markup');
 
+const INTERRUPTED = /^\[Request interrupted by user/;
+/**
+ * Whether Claude Code recorded the entry as something other than the person's own input: it stamps what a hook, a
+ * background task, another session or a schedule put into the session with an `origin` of that kind. What the
+ * person types carries `human`, or no origin at all (older versions, a headless prompt).
+ */
+const foreign = (j) => !!(j && j.origin && j.origin.kind && j.origin.kind !== 'human');
 const IDE_TAGS = /<((?:ide_|system-reminder|command-|local-command-|task-notification)[a-z_-]*)[^>]*>[\s\S]*?<\/\1>/gi;
 const MAX_ACTIVITY = 200;
 
@@ -57,11 +65,13 @@ function onUser(st, j) {
   if (j.isMeta) return;
   const raw = typeof ct === 'string' ? ct : Array.isArray(ct) ? ct.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
   if (!raw) return;
+  const woke = foreign(j) || raw.includes('<task-notification>');
   const items = markup.parseDelivered(raw);
-  if (items.length) return batch(st, j, items, raw.includes('<task-notification>') ? 'rewake' : 'turn');
-  if (raw.includes('<task-notification>')) return;
+  if (items.length) return batch(st, j, items, woke ? 'rewake' : 'turn');
+  if (woke) return;
   const text = raw.replace(IDE_TAGS, '').replace(/<\/?pasted_content[^>]*>/gi, '').trim();
-  if (!text || /^<(command|local-command)/.test(text)) return;
+  // the marker Claude Code writes when a turn is cut short is not something the person said
+  if (!text || /^<(command|local-command)/.test(text) || INTERRUPTED.test(text)) return;
   st.messages.push({ id: j.uuid, key: 'ide', from: 'person', at: j.timestamp, text, via: 'ide' });
   st.current = 'ide';
   st.reply = 'ide';
@@ -151,18 +161,17 @@ function read(file, opts = {}) {
   return st;
 }
 
-const INTERRUPTED = /^\[Request interrupted by user/;
 const TAIL_BYTES = 512 * 1024;
 
 /**
- * When the person's last turn in the session was interrupted and they have not typed a prompt since, the time of
- * Claude Code's "[Request interrupted by user" marker (its timestamp, or '' when the entry has none); else null.
- * The last entry from the person counts, tool results, meta entries, task notifications and compaction summaries
- * aside. Claude Code then tells the model, on every turn a hook wakes, that the person has not written since and
- * that it must not act: what an app sends from then on is offered, not done, until a prompt is typed in the IDE.
- * Reads only the file's last `TAIL_BYTES`; a missing file, or no turn of the person in them, is null.
+ * The cut the session is stopped in: `{ at, entrypoint }` when the person's last turn was interrupted and they
+ * have not typed a prompt since, else null. `at` is the time of Claude Code's "[Request interrupted by user"
+ * marker ('' when the entry has none) and `entrypoint` the host that wrote it (`claude-vscode`, `sdk-cli`...).
+ * The last entry from the person counts: tool results, meta entries, compaction summaries and what did not come
+ * from them (a task notification, another session) aside. Reads only the file's last `TAIL_BYTES`; a missing
+ * file, or no turn of the person in them, is null.
  */
-function interruptedAt(file) {
+function interruption(file) {
   if (!file) return null;
   let buf;
   try {
@@ -179,18 +188,36 @@ function interruptedAt(file) {
     if (!lines[i]) continue;
     let j;
     try { j = JSON.parse(lines[i]); } catch (_) { continue; } // the first, cut line, or one being written
-    if (!j || j.type !== 'user' || j.isSidechain || j.isMeta || j.isCompactSummary) continue;
+    if (!j || j.type !== 'user' || j.isSidechain || j.isMeta || j.isCompactSummary || foreign(j)) continue;
     const ct = j.message && j.message.content;
     if (Array.isArray(ct) && ct.some((x) => x && x.type === 'tool_result')) continue;
     const raw = typeof ct === 'string' ? ct : Array.isArray(ct) ? ct.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
     if (!raw.trim() || raw.includes('<task-notification>')) continue;
-    return INTERRUPTED.test(raw.trim()) ? String(j.timestamp || '') : null;
+    return INTERRUPTED.test(raw.trim()) ? { at: String(j.timestamp || ''), entrypoint: j.entrypoint || null } : null;
   }
   return null;
 }
 
-/** True when the person's last turn was interrupted and they have not typed a prompt since (see interruptedAt). */
-const interrupted = (file) => interruptedAt(file) !== null;
+/** The time of the cut the session is stopped in (see interruption), or null. */
+function interruptedAt(file) {
+  const cut = interruption(file);
+  return cut ? cut.at : null;
+}
+
+/** True when the person's last turn was interrupted and they have not typed a prompt since (see interruption). */
+const interrupted = (file) => interruption(file) !== null;
+
+/**
+ * Since when the session is stuck in that cut, or null. Where a person attends the session (the IDE tab), Claude
+ * Code tells the model on every turn something else opens (a hook's wake, another session's message) that the
+ * person has not written since they stopped it, and that it must offer, not do: what an app sends from then on is
+ * not acted on until a prompt of the person's own reaches the session. A run through the SDK (`sdk-cli`,
+ * `sdk-ts`, `sdk-py`) gets no such reminder, so a cut there holds nothing. `cut`: the interruption, when the
+ * caller has read it already.
+ */
+function stuckAt(file, cut = interruption(file)) {
+  return cut && !/^sdk-/.test(cut.entrypoint || '') ? cut.at : null;
+}
 
 /** The transcript file of a session under <claude dir>/projects, or null. */
 function find(claudeDir, sid) {
@@ -204,4 +231,4 @@ function find(claudeDir, sid) {
   return null;
 }
 
-module.exports = { newState, read, find, onEntry, interrupted, interruptedAt, CACHE };
+module.exports = { newState, read, find, onEntry, interruption, interrupted, interruptedAt, stuckAt, CACHE };

@@ -9,8 +9,6 @@
  *   wake    FileChanged with asyncRewake: the signal was touched. Runs the idle tick (if configured),
  *           claims the batch and exits 2 with it on stderr, which wakes the session idle, busy, or before
  *           its first turn.
- *           After a turn the person interrupted (and no prompt since), the batch opens with a note that
- *           they wrote it since (config.interruptedNote): Claude Code tells the model they have not.
  *   vigia   Stop with asyncRewake: while the session sits idle, looks every 2 s and wakes it the same way.
  *           The fallback for a watcher that went down. Only in a session in use, or in every one with
  *           vigia.everySession. The next Stop starts a new vigia and this one leaves; so it does when the
@@ -18,6 +16,13 @@
  *   prompt  UserPromptSubmit: what was waiting rides along with what the person typed, as context, under
  *           a header (config.piggybackHeader; '' for none).
  *   end     SessionEnd: the session stops listening; its undelivered messages stay (or go back, onEnd).
+ *
+ * A session stuck in a turn the person interrupted (transcript.stuckAt) only offers to do what a wake brings it.
+ * With `onStuck: 'hold'`, wake and vigia leave the messages in the inbox while it is stuck: they ride along with
+ * the next prompt typed there, or an app hands them over as a turn of the person's own (README, "A stuck session").
+ *
+ * No hook does anything in a process started with AI_THREADS_HOOKS=off: the way an app that runs such a turn
+ * itself keeps the prompt hook from attaching the same messages to it.
  *
  * Never in a subagent (the input has agent_id). A hook never returns watchPaths outside SessionStart and
  * never removes or renames a watched file: Claude Code keeps one watcher per session, shared by every tool.
@@ -31,18 +36,23 @@ const PIGGYBACK_HEADER = 'Messages for this session that were waiting (ai-thread
 function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
   const cfg = api.config;
 
+  /** The batch a hook wakes the session with. */
+  const wakeWith = (sid, msgs) => ({ stderr: api.formatDelivery(sid, msgs), code: 2 });
+
   /**
-   * The batch a hook wakes the session with. When the person interrupted the last turn and has not typed
-   * since, Claude Code tells the model on every wake that they have not written; the batch says they have.
+   * True when the session's messages wait instead of waking it: `onStuck: 'hold'`, something is waiting, and
+   * the session is stuck in a turn the person interrupted. The transcript's tail is only read with something
+   * waiting.
    */
-  function wakeWith(input, sid, msgs) {
-    const file = input.transcript_path || api.transcriptOf(sid);
-    return { stderr: api.formatDelivery(sid, msgs, { interrupted: transcript.interrupted(file) }), code: 2 };
+  function held(input, sid) {
+    if (cfg.onStuck !== 'hold' || !api.pending(sid).length) return false;
+    return transcript.stuckAt(input.transcript_path || api.transcriptOf(sid)) !== null;
   }
 
-  /** True when this hook has nothing to do here: no session, a subagent, or an entrypoint not chosen. */
+  /** True when this hook has nothing to do here: no session, a subagent, hooks turned off, or an entrypoint not chosen. */
   function skip(input) {
     if (!input || !util.validSession(input.session_id) || input.agent_id) return true;
+    if (String(env.AI_THREADS_HOOKS || '').toLowerCase() === 'off') return true;
     const eps = cfg.entrypoints;
     return Array.isArray(eps) && eps.length > 0 && !eps.includes(env.CLAUDE_CODE_ENTRYPOINT);
   }
@@ -66,9 +76,10 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
     const sid = input.session_id;
     if (!util.samePath(input.file_path, api.layout(sid).signal)) return null; // another tool's file
     api.tick(sid, { via: 'wake' });
+    if (held(input, sid)) return null;
     const msgs = api.claim(sid, { via: 'wake' });
     if (!msgs.length) return null;
-    return wakeWith(input, sid, msgs);
+    return wakeWith(sid, msgs);
   }
 
   async function vigia(input) {
@@ -95,8 +106,8 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
       while (Date.now() < until) {
         await sleep(stepMs);
         if (!mine()) return null; // a newer vigia took over, or the session ended
-        const msgs = api.claim(sid, { via: 'vigia' });
-        if (msgs.length) return wakeWith(input, sid, msgs);
+        const msgs = held(input, sid) ? [] : api.claim(sid, { via: 'vigia' });
+        if (msgs.length) return wakeWith(sid, msgs);
         tick();
         if (Date.now() - checked >= aliveCheckMs) {
           checked = Date.now();

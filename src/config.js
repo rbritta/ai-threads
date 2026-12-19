@@ -26,10 +26,11 @@ const DEFAULTS = Object.freeze({
    */
   vigia: { stepMs: 2000, maxMs: 23.5 * 3600 * 1000, aliveCheckMs: 60000, everySession: false },
   /**
-   * The line above a batch that wakes a session whose last turn the person interrupted (and who has not
-   * typed since): null, the default (markup.INTERRUPTED_NOTE); '': none; a string: your own ({app} works).
+   * A session stuck in a turn the person interrupted (they have typed nothing there since): 'deliver' wakes it
+   * with the messages all the same, and Claude Code has it offer to do what they ask instead of doing it; 'hold'
+   * keeps them in the inbox until a prompt of the person's own reaches the session (typed there, or run by an app).
    */
-  interruptedNote: null,
+  onStuck: 'deliver',
   /** Longest message accepted, in characters. */
   maxText: 20000,
   /** A module whose export transforms what a person writes before it is queued (translation, say). */

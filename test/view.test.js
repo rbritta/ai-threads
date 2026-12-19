@@ -161,14 +161,67 @@ test('a message sent after an interrupted turn: the thread is stuck, with the no
   at.deliverSync(SID, 'DEVE: do it now');
   const got = at.claim(SID, { via: 'wake' });
   writeTranscript(file, [
-    T.rewake('u3', 's', at.formatDelivery(SID, got, { instruct: false, interrupted: true }), { timestamp: new Date().toISOString() }),
+    T.rewake('u3', 's', at.formatDelivery(SID, got, { instruct: false }), { timestamp: new Date().toISOString() }),
     T.assistant('a1', [T.text('I can do it, shall I?')]),
   ], { append: true });
   const v = at.view(SID);
-  assert.deepEqual([v.threads[0].stuck, v.threads[0].notice, v.session.stuck, v.session.interruptedAt],
-    [true, 'The session is stuck after an interrupted turn: type a line in the IDE to unstick it.', true, '2026-12-19T01:00:05.000Z']);
+  assert.deepEqual([v.threads[0].stuck, v.threads[0].notice, v.session.stuck, v.session.interruptedAt, v.session.stuckAt],
+    [true, 'The session is stuck after an interrupted turn: type a line in the IDE to unstick it.', true, '2026-12-19T01:00:05.000Z', '2026-12-19T01:00:05.000Z']);
   assert.equal(at.view(SID, { labels: { stuck: 'Travada' } }).threads[0].notice, 'Travada');
   writeTranscript(file, [T.user('u4', 'go ahead'), T.assistant('a2', [T.text('Done')])], { append: true });
   const after = at.view(SID);
   assert.deepEqual([after.threads[0].stuck, after.threads[0].notice, after.session.stuck, after.session.interruptedAt], [false, '', false, null]);
+});
+
+test('a message held in the inbox of a stuck session (onStuck: hold) is queued and its thread stuck', (t) => {
+  const { at } = setup(t, [
+    T.user('u1', 'fix the chicken', { timestamp: '2026-12-19T01:00:00.000Z' }),
+    T.user('u2', [T.text('[Request interrupted by user]')], { timestamp: '2026-12-19T01:00:05.000Z', entrypoint: 'claude-vscode' }),
+  ], { config: { onStuck: 'hold' } });
+  at.deliverSync(SID, 'DEVE: do it now');
+  const th = at.view(SID).threads.find((x) => x.messages.some((m) => m.text === 'DEVE: do it now'));
+  assert.deepEqual([th.state, th.stuck, th.messages.at(-1).state], ['queued', true, 'queued']);
+});
+
+test('a cut in a run through the SDK leaves nothing stuck', (t) => {
+  const { at } = setup(t, [
+    T.user('u1', 'fix the chicken', { timestamp: '2026-12-19T01:00:00.000Z' }),
+    T.user('u2', [T.text('[Request interrupted by user]')], { timestamp: '2026-12-19T01:00:05.000Z', entrypoint: 'sdk-cli' }),
+  ]);
+  at.deliverSync(SID, 'do it now');
+  const v = at.view(SID);
+  assert.deepEqual([v.session.stuck, v.session.stuckAt, v.session.interruptedAt, v.threads.some((x) => x.stuck)], [false, null, '2026-12-19T01:00:05.000Z', false]);
+});
+
+test('an interrupted turn + a message from the app, run as a turn of the person\'s own: it is theirs, once, and nothing is stuck', (t) => {
+  const { at, file } = setup(t, [
+    T.rewake('u1', 's', '[Q1 · chicken] fix the chicken', { timestamp: '2026-12-19T01:00:00.000Z' }),
+    T.user('u2', [T.text('[Request interrupted by user]')], { timestamp: '2026-12-19T01:00:05.000Z', entrypoint: 'claude-vscode' }),
+  ], { config: { onStuck: 'hold', instructions: false } });
+  const a = at.deliverSync(SID, 'DEVE: do it now', { thread: 1, title: 'chicken' });
+  const later = at.deliverSync(SID, 'and the rice', { thread: 1 });
+  assert.equal(at.view(SID).session.stuck, true);
+  // the app hands the first one over as the prompt of a headless turn, then claims what it saw arrive
+  const batch = at.pending(SID).filter((m) => m.id === a.id);
+  const prompt = at.formatDelivery(SID, batch);
+  assert.equal(prompt, '[Q1 · chicken] DEVE: do it now');
+  writeTranscript(file, [T.user('u3', prompt, { entrypoint: 'sdk-cli' }), T.assistant('a1', [T.text('Done.')])], { append: true });
+  assert.deepEqual(at.claim(SID, { via: 'turn', ids: [a.id] }).map((m) => [m.id, m.via]), [[a.id, 'turn']]);
+  assert.deepEqual(at.pending(SID).map((m) => m.id), [later.id], 'the one it did not hand over still waits');
+  const v = at.view(SID);
+  assert.deepEqual([v.session.stuck, v.session.interruptedAt], [false, null]);
+  assert.deepEqual(v.threads[0].messages.map((m) => [m.from, m.text, m.state]), [
+    ['me', 'fix the chicken', 'read'], ['me', 'DEVE: do it now', 'read'], ['other', 'Done.', undefined], ['me', 'and the rice', 'queued'],
+  ]);
+});
+
+test('a footer, or a notice after the message, does not show the message twice', (t) => {
+  const { at, file } = setup(t, null, { config: { instructions: false } });
+  at.deliverSync(SID, 'first question', { footer: 'Reply in the app.' });
+  at.notice(SID, 'CI is slow today');
+  const got = at.claim(SID, { via: 'wake' });
+  const text = at.formatDelivery(SID, got);
+  assert.equal(text, '[Q1 · first question] first question\n\nCI is slow today\n\nReply in the app.');
+  writeTranscript(file, [T.rewake('u1', 's', text), T.assistant('a1', [T.text('answer')])]);
+  assert.deepEqual(at.view(SID).threads[0].messages.map((m) => [m.from, m.text]), [['me', 'first question'], ['other', 'answer']]);
 });

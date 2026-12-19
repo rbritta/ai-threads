@@ -207,18 +207,21 @@ function open(options = {}) {
   /**
    * Takes every pending message of the session, oldest first. Each is claimed by renaming it into
    * delivered/ (one rename wins), then rewritten there with delivered_at, session_id and via. The
-   * session's claim lock keeps a batch whole when two hooks fire at once.
+   * session's claim lock keeps a batch whole when two hooks fire at once. `ids`: only these messages (an
+   * app that handed them to the session itself and saw them arrive); the others stay pending.
    */
-  function claim(sid, { via = 'api' } = {}) {
+  function claim(sid, { via = 'api', ids = null } = {}) {
     if (!validSession(sid)) return [];
     const p = L(sid);
     if (!fs.existsSync(p.inbox) || !jsonFiles(p.inbox).length) return [];
+    const only = Array.isArray(ids) ? new Set(ids.map((id) => `${id}.json`)) : null;
     let batch;
     try {
       batch = withLock(p.claimLock, () => {
         const out = [];
         fs.mkdirSync(p.delivered, { recursive: true });
         for (const name of jsonFiles(p.inbox)) {
+          if (only && !only.has(name)) continue;
           const to = path.join(p.delivered, name);
           try { renameRetry(path.join(p.inbox, name), to); } catch (_) { continue; } // taken
           const m = readJson(to) || { v: 1, id: name.slice(0, -5), thread: null, kind: 'turn', text: '' };
@@ -270,10 +273,9 @@ function open(options = {}) {
   /**
    * The text the session reads for a claimed batch: each message with its thread's mark, notices as
    * they are, then each distinct footer once, in the order first seen. The first batch with a thread in
-   * a session also carries the instruction, once. `interrupted`: the person interrupted the session's last
-   * turn and has not typed since, so the batch opens with config.interruptedNote.
+   * a session also carries the instruction, once.
    */
-  function formatDelivery(sid, msgs, { instruct = true, interrupted = false } = {}) {
+  function formatDelivery(sid, msgs, { instruct = true } = {}) {
     const reg = registry.load(L(sid).dir);
     const items = msgs.map((m) => {
       const n = m.kind !== 'notice' ? markup.threadNumber(m.thread) : null;
@@ -288,10 +290,6 @@ function open(options = {}) {
         text = `${ins}\n\n${text}`;
         try { fs.mkdirSync(L(sid).state, { recursive: true }); fs.writeFileSync(L(sid).instructed, iso(now())); } catch (_) { /* told again next time */ }
       }
-    }
-    if (interrupted) {
-      const note = markup.interruptedNote({ app: session(sid).app || config.app, custom: typeof config.interruptedNote === 'string' ? config.interruptedNote : null });
-      if (note) text = `${note}\n\n${text}`;
     }
     return text;
   }

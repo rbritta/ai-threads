@@ -133,19 +133,6 @@ function parseReply(text, current = null, { newWords: extra = null } = {}) {
  */
 const INSTRUCTION = 'This session is followed in {app}, where the conversation is split into threads, the Qs. Each message I send arrives marked [Qn · title], and what you answer next goes to that Q. When a message brings more than one Q, or you go back to an earlier Q, start each part of your answer with the line [Qn] (alone on its own line): what follows goes to that Q. If a separate question comes up that should not hold up the Q you are in, open another by writing on its own line [Q new · short title], with the question right below it. If the title of a Q does not say what it is about, give it a better one on its own line [Qn → short title].';
 
-/**
- * The line above a batch that wakes a session after the person interrupted their last turn there. Claude
- * Code then says, on every turn a hook wakes, that the person has not written since; these messages are
- * what they wrote since, in the app.
- */
-const INTERRUPTED_NOTE = 'You stopped on an interrupted turn, and the person has written since: the messages below are theirs, typed by them in {app} after that interruption, not a background event. Each one is their reply in its Q; do what it asks as you would a prompt typed here.';
-
-/** The note for an interrupted session, `custom` when given ('' for none); `app` fills {app}. */
-function interruptedNote({ app = null, custom = null } = {}) {
-  if (custom === '') return null;
-  return (custom || INTERRUPTED_NOTE).replace(/\{app\}/g, app || 'an app');
-}
-
 /** The instruction, or `custom` when given; `app` fills {app}. */
 function instruction({ app = null, custom = null } = {}) {
   return (custom || INSTRUCTION).replace(/\{app\}/g, app || 'an app');
@@ -153,5 +140,5 @@ function instruction({ app = null, custom = null } = {}) {
 
 module.exports = {
   SEP, NEW_WORDS, threadId, threadNumber, oneLine, titleOf, mark, formatBatch, parseDelivered, parseReply,
-  newWords, INSTRUCTION, instruction, INTERRUPTED_NOTE, interruptedNote,
+  newWords, INSTRUCTION, instruction,
 };

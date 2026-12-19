@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { claudeDir: defaultClaudeDir } = require('../config');
+const { renameRetry } = require('../util');
 
 const TAG = '#ai-threads';
 const OURS = /ai-threads\.js"? hook (start|wake|vigia|prompt|end)\b.*#ai-threads$/;
@@ -103,7 +104,7 @@ function write(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`);
-  fs.renameSync(tmp, file);
+  renameRetry(tmp, file); // an editor or a scanner may hold the settings for a moment
 }
 
 function backupOnce(file) {
@@ -121,8 +122,8 @@ function refreshRuntime(home, from = PACKAGE_ROOT) {
   fs.rmSync(fresh, { recursive: true, force: true });
   for (const part of ['bin', 'src']) fs.cpSync(path.join(from, part), path.join(fresh, part), { recursive: true });
   fs.copyFileSync(path.join(from, 'package.json'), path.join(fresh, 'package.json'));
-  if (fs.existsSync(dest)) fs.renameSync(dest, old);
-  fs.renameSync(fresh, dest);
+  if (fs.existsSync(dest)) renameRetry(dest, old); // a hook may be reading the copy right now
+  renameRetry(fresh, dest);
   fs.rmSync(old, { recursive: true, force: true });
   return dest;
 }

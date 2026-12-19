@@ -223,9 +223,12 @@ Worked out when the threads are read, never stored:
 | `empty` | no messages yet | `tone: 'idle'` |
 
 Apart from the state, a thread is `stuck` (with `notice`, `labels.stuck`) when the person interrupted the session's
-last turn, has typed nothing in the IDE since, and sent the thread a message after the cut. Claude Code then tells
-the model on every wake that the person has not written and must not act, so the session offers instead of doing
-until a line is typed in the IDE. Typing one ends it.
+last turn in the IDE, has typed nothing there since, and sent the thread a message after the cut. Claude Code then
+tells the model on every wake that the person has not written and must not act, so the session offers instead of
+doing (or, with `onStuck: "hold"`, the message waits in the inbox) until a prompt of the person's own reaches the
+session. Typing one ends it. The cut is the transcript's last entry from the person being Claude Code's
+`[Request interrupted by user` marker; the marker's `entrypoint` says which host wrote it, and a run through the
+SDK (`sdk-...`) is never stuck.
 
 Open, answered and closed, in a router's words, are `status: open`, the state `waiting`, and
 `status: resolved`.

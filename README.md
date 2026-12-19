@@ -141,8 +141,8 @@ const box = createThreads(el, {
 
 Each thread has `id` (`q3`), `n`, `title`, `titleByAI`, `status`, `locked` (with `lockedAt` and `lockedBy`),
 `tone`, `label`, `activity` (what the session is doing while it works on that thread), `stuck` and `notice` (a
-message sent after a turn the person interrupted, with nothing typed in the IDE since: the session only offers until
-a line is typed there), `origin`, `parent` and `messages`; each message has
+message sent after a turn the person interrupted, with nothing typed in the IDE since: see
+[A stuck session](#a-stuck-session)), `origin`, `parent` and `messages`; each message has
 `id`, `from` (`me` or `other`), `text`, `at` and `state` (`queued`, `delivered`, `read`). A queued
 message can be taken back with `retract()` (chat-thread's × on a queued bubble).
 
@@ -173,7 +173,7 @@ message can be taken back with `retract()` (chat-thread's × on a queued bubble)
 | `listening(session)` | Whether it gets a message by itself now, and why. |
 | `pending`, `delivered`, `events`, `followEvents(cb)` | What waits, what was delivered, and the event log. |
 | `register(session, { title, app, instruction, instructed })` | What the instruction says, and whether the session was already told. |
-| `claim`, `formatDelivery`, `arm`, `disarm`, `tick` | What the hooks use, for a host other than Claude Code. |
+| `claim`, `formatDelivery`, `arm`, `disarm`, `tick` | What the hooks use, for a host other than Claude Code. `claim(session, { via, ids })` takes only the messages in `ids`. |
 
 **Your own thread ids.** An app that keeps conversations of its own sends with `ref: '<its id>'` and no
 `thread`: the message goes to the thread that has that ref, or opens one that keeps it. `thread(session,
@@ -184,6 +184,44 @@ distinct footer once, after its messages, so three messages with the same footer
 
 `require('ai-threads/markup')` has the parser and formatter alone; `require('ai-threads/claude-code')` has
 the hooks, the transcript reader and the installer.
+
+## A stuck session
+
+When the person stops a turn in the IDE and then writes only through your app, Claude Code tells the model, on
+every turn a hook wakes, that the person's last message was stopped, that they have not written since, and that
+it must offer to do the work instead of doing it. That is a safeguard of Claude Code's, and nothing a hook
+writes above the batch outweighs it: the session offers, and keeps offering, until a prompt of the person's own
+reaches it. Seen with the VS Code extension (2.1.352); a run through the SDK (`claude -p`) gets no such
+reminder.
+
+ai-threads tells you when a session is in that state and leaves the way out to you:
+
+- `transcript.stuckAt(file)` (from `ai-threads/claude-code`) is the time of the cut, or null. `view()` marks
+  each thread the person wrote in since as `stuck`, with a `notice` (`labels.stuck`) to show on it.
+- `onStuck: "deliver"` (the default) wakes the session all the same, and it offers. `onStuck: "hold"` keeps
+  the messages in the inbox instead: they ride along with the next prompt the person types in the IDE.
+- With `hold`, an app that can close the session's tab may hand the messages over as a turn of the person's own,
+  which ends the cut for good:
+
+```js
+const { transcript } = require('ai-threads/claude-code');
+
+const batch = at.pending(sid);
+if (batch.length && transcript.stuckAt(at.transcriptOf(sid))) {
+  // 1. Close the session's tab and wait until no process holds the session. A second process on a
+  //    session that is still open does not reach the first: the transcript branches.
+  // 2. Run the batch as a prompt, in the session's folder, with ai-threads' hooks off in that process:
+  //      AI_THREADS_HOOKS=off claude --resume <sid> -p --permission-mode <the tab's>   (prompt on stdin)
+  const prompt = at.formatDelivery(sid, batch);
+  // 3. Once the turn is in the transcript, those messages were delivered:
+  at.claim(sid, { via: 'turn', ids: batch.map((m) => m.id) });
+  // 4. Open the tab again.
+}
+```
+
+The turn runs outside the tab, under the account and the permission mode of whoever starts it, and the
+person sees it when the tab comes back. Until it does, or when your app cannot close the tab, the notice is
+what tells them to type a line in the IDE.
 
 ## Configuration
 
@@ -200,7 +238,7 @@ the hooks, the transcript reader and the installer.
 | `maxText` | `20000` | Longest message, in characters. |
 | `transform` | none | A module (path from the home) exporting `async (text, { session_id, thread, from }) => text`, run before a message is queued: translation, say. The original is kept in `original`. Never runs inside a hook. |
 | `onEnd` | `"keep"` | When a session ends, `keep` its undelivered messages for when it comes back, or `return` them. |
-| `interruptedNote` | built-in | The line above a batch that wakes a session whose last turn the person interrupted, while they have not typed there since: Claude Code then tells the model, on every wake, that the person has not written, and the note says these messages are what they wrote since. A string of your own (`{app}` is filled in), `""` for none. The note alone may not be enough: the view marks the thread `stuck`, with a `notice`, so the app can tell the person to type a line in the IDE. |
+| `onStuck` | `"deliver"` | A session stuck in a turn the person interrupted ([A stuck session](#a-stuck-session)): `deliver` wakes it with the messages all the same, and it offers to do what they ask; `hold` keeps them in the inbox until a prompt of the person's own reaches the session. |
 | `piggybackHeader` | `"Messages for this session that were waiting (ai-threads):"` | The line above messages that ride along with a typed prompt; `""` for none. |
 | `onDelivered` | none | `{ "command": [...] }`: run after every claimed batch, by whichever hook claimed it, with `{ event: "delivered", session_id, via, messages }` on stdin. An app's delivered tick without following `events.jsonl`. |
 | `tick` | none | `{ "command": [...], "everyMs": 60000 }`: run while a session sits idle (by its vigia, at most once per `everyMs`) and on every touch of its signal (by the wake), with `{ event: "tick", session_id, via }` on stdin. A co-installed tool's periodic check, with no idle process or watch of its own. |

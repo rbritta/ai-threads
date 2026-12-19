@@ -10,9 +10,10 @@
  *   the session's messages     the transcript, split by the marks it wrote; messages.jsonl for asks
  *                              opened through the API
  *
- * A thread is `stuck` (with `notice`, labels.stuck) when the person interrupted the session's last turn, typed
- * nothing in the IDE since, and sent a message to it after that: Claude Code tells the model the person has not
- * written and must not act, so the message is offered, not done, until a line is typed in the IDE.
+ * A thread is `stuck` (with `notice`, labels.stuck) when the person interrupted the session's last turn in the
+ * IDE, typed nothing there since, and sent a message to it after that (transcript.stuckAt): Claude Code tells the
+ * model the person has not written and must not act, so the message is offered, not done (or waits in the inbox,
+ * with `onStuck: 'hold'`), until a prompt of the person's own reaches the session.
  *
  * Threads the session opened (`[Q new · title]`) and the one for text typed in the IDE get a number the
  * first time they are seen. With `persist`, that number is written to the registry; without it, the
@@ -40,8 +41,11 @@ function build(api, sid, opts = {}) {
   const words = { newWords: api.config.newWords };
   const st = file ? transcript.read(file, words) : transcript.newState(words);
   const live = api.listening(sid);
-  // the person interrupted the last turn and has typed nothing since: what reaches the session now is offered, not done
-  const interruptedAt = file ? transcript.interruptedAt(file) : null;
+  // the person interrupted the last turn and has typed nothing since; where a person attends the session (not an
+  // SDK run), what reaches it now is offered, not done
+  const cut = file ? transcript.interruption(file) : null;
+  const interruptedAt = cut ? cut.at : null;
+  const stuckAt = transcript.stuckAt(file, cut);
   const sess = api.session(sid);
 
   // the threads that need a number: the IDE one and the ones the session opened
@@ -89,7 +93,25 @@ function build(api, sid, opts = {}) {
 
   // the person's messages that ai-threads delivered: exact, and they stand for the same text in the transcript
   const pool = new Map();
-  for (const m of api.delivered(sid)) {
+  // what a batch prints after its messages (a footer, a notice) reads, in the transcript, as the end of the
+  // message before it: taken off before the two are compared
+  const tails = new Set();
+  const all = api.delivered(sid);
+  for (const m of all) {
+    if (typeof m.footer === 'string' && norm(m.footer)) tails.add(norm(m.footer));
+    if (m.kind === 'notice' && norm(m.text)) tails.add(norm(m.text));
+  }
+  const untailed = (text) => {
+    let t = norm(text);
+    for (let cut = true; cut;) {
+      cut = false;
+      for (const tail of tails) {
+        if (t.length > tail.length && t.endsWith(` ${tail}`)) { t = t.slice(0, -tail.length).trimEnd(); cut = true; }
+      }
+    }
+    return t;
+  };
+  for (const m of all) {
     const n = m.kind !== 'notice' ? markup.threadNumber(m.thread) : null;
     if (!n) continue;
     const k = `${n}|${norm(m.text)}`;
@@ -99,7 +121,8 @@ function build(api, sid, opts = {}) {
   for (const m of st.messages) {
     const n = nOf(m.key);
     if (m.from === 'person') {
-      const k = `${n}|${norm(m.text)}`;
+      let k = `${n}|${norm(m.text)}`;
+      if (!pool.get(k) && m.via !== 'ide' && tails.size) k = `${n}|${untailed(m.text)}`;
       if (pool.get(k)) { pool.set(k, pool.get(k) - 1); continue; }
       put(n, { id: m.id, from: 'me', text: m.text, at: m.at, sort: ms(m.at) });
       continue;
@@ -142,7 +165,7 @@ function build(api, sid, opts = {}) {
     else state = 'empty';
 
     // stuck: a message of the person's sent after the interrupted turn, in a thread still open
-    const stuck = interruptedAt !== null && t.status !== 'resolved' && msgs.some((m) => m.from === 'me' && ms(m.at) > ms(interruptedAt));
+    const stuck = stuckAt !== null && t.status !== 'resolved' && msgs.some((m) => m.from === 'me' && ms(m.at) > ms(stuckAt));
     let title = t.title || '';
     let titleBy = t.title_by || null;
     const rn = st.renames.get(t.n);
@@ -178,7 +201,7 @@ function build(api, sid, opts = {}) {
       id: sid, title: st.title || sess.title || null, state,
       alive: live.alive, busy: live.busy, listening: live.listening, why: live.why,
       pending: pend.length, firstAt: st.firstAt, lastAt: st.lastAt, transcript: file || null,
-      interruptedAt, stuck: out.some((t) => t.stuck),
+      interruptedAt, stuckAt, stuck: out.some((t) => t.stuck),
     },
     threads: out,
   };

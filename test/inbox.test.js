@@ -76,6 +76,17 @@ test('a claim takes the whole batch, oldest first, into delivered/ with delivere
   assert.equal(at.formatDelivery(SID, got, { instruct: false }), '[Q1 · one] one\n\n[Q1 · one] two\n\nthree');
 });
 
+test('a claim by ids takes only those messages; the others stay pending', (t) => {
+  const { at } = api(t);
+  const a = at.deliverSync(SID, 'one');
+  const b = at.deliverSync(SID, 'two');
+  const c = at.deliverSync(SID, 'three');
+  assert.deepEqual(at.claim(SID, { via: 'turn', ids: [b.id, 'nope'] }).map((m) => [m.id, m.via]), [[b.id, 'turn']]);
+  assert.deepEqual(at.pending(SID).map((m) => m.id), [a.id, c.id]);
+  assert.deepEqual(at.claim(SID, { ids: [] }), []);
+  assert.deepEqual(at.claim(SID).map((m) => m.id), [a.id, c.id]);
+});
+
 test('nothing ever removes or renames the signal file, and it stays the same file', (t) => {
   const { at } = api(t);
   const signal = at.layout(SID).signal;

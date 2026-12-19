@@ -138,3 +138,46 @@ test('interruptedAt: the time of the cut while the session is stuck in it, else 
   writeTranscript(file, [T.user('u4', 'go')], { append: true });
   assert.equal(transcript.interruptedAt(file), null);
 });
+
+test('stuckAt: the cut holds a session a person attends, not a run through the SDK', (t) => {
+  const file = path.join(tmp(t), 's.jsonl');
+  const cut = (entrypoint) => T.user('u2', [T.text('[Request interrupted by user]')], { timestamp: '2026-12-19T01:00:00.000Z', ...(entrypoint ? { entrypoint } : {}) });
+  assert.equal(transcript.stuckAt(file), null);
+  for (const [entrypoint, stuck] of [['claude-vscode', true], [null, true], ['cli', true], ['sdk-cli', false], ['sdk-ts', false]]) {
+    writeTranscript(file, [T.user('u1', 'fix the chicken'), cut(entrypoint)]);
+    assert.equal(transcript.stuckAt(file), stuck ? '2026-12-19T01:00:00.000Z' : null, String(entrypoint));
+    assert.equal(transcript.interruptedAt(file), '2026-12-19T01:00:00.000Z', 'the cut itself is there either way');
+    assert.deepEqual(transcript.interruption(file), { at: '2026-12-19T01:00:00.000Z', entrypoint });
+  }
+  // a prompt run headless on the same session is a turn of the person's own: it ends the cut
+  writeTranscript(file, [T.user('u3', '[Q1 · chicken] fix it', { entrypoint: 'sdk-cli' })], { append: true });
+  assert.equal(transcript.stuckAt(file), null);
+});
+
+test('what Claude Code says did not come from the person is not theirs: no message, and the cut stays', (t) => {
+  const file = path.join(tmp(t), 's.jsonl');
+  writeTranscript(file, [
+    T.user('u1', 'fix the chicken', { origin: { kind: 'human' } }),
+    T.user('u2', [T.text('[Request interrupted by user]')]),
+    T.user('u3', 'Run the nightly check', { origin: { kind: 'scheduled-trigger' } }),
+    T.user('u4', 'Another session says hi', { origin: { kind: 'peer' } }),
+    T.user('u5', '[Q2 · late] from a hook', { origin: { kind: 'task-notification' } }),
+  ]);
+  const st = transcript.read(file, { state: transcript.newState() });
+  assert.deepEqual(st.messages.map((m) => [m.key, m.via, m.text]), [['ide', 'ide', 'fix the chicken'], ['q2', 'rewake', 'from a hook']]);
+  assert.equal(transcript.interrupted(file), true);
+  writeTranscript(file, [T.user('u6', 'go on', { origin: { kind: 'human' } })], { append: true });
+  assert.equal(transcript.interrupted(file), false);
+});
+
+test('the marker of a cut turn is not something the person said', (t) => {
+  const file = path.join(tmp(t), 's.jsonl');
+  writeTranscript(file, [
+    T.user('u1', 'fix the chicken'),
+    T.user('u2', [T.text('[Request interrupted by user]')]),
+    T.user('u3', 'fix the rice'),
+    T.user('u4', [T.text('[Request interrupted by user for tool use]')]),
+  ]);
+  const st = transcript.read(file, { state: transcript.newState() });
+  assert.deepEqual(st.messages.map((m) => m.text), ['fix the chicken', 'fix the rice']);
+});

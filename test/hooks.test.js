@@ -69,41 +69,65 @@ test('wake: its own signal delivers the batch with exit 2; another tool\'s file 
   assert.ok(fs.existsSync(at.layout(SID).signal));
 });
 
-test('after a turn the person interrupted, wake and vigia say the batch is what they wrote since', async (t) => {
-  const { at, hooks, live } = hooksFor(t, { config: { app: 'the Dev app', instructions: false } });
+const CUT = (extra = {}) => T.user('cut', [T.text('[Request interrupted by user]')], extra);
+
+test('after a turn the person interrupted, wake and vigia deliver the batch as it is (onStuck: deliver, the default)', async (t) => {
+  const { at, hooks, live } = hooksFor(t, { config: { instructions: false } });
   const file = path.join(at.home, 'transcripts', `${SID}.jsonl`);
-  writeTranscript(file, [T.user('u1', 'fix the chicken'), T.user('u2', [T.text('[Request interrupted by user]')])]);
+  writeTranscript(file, [T.user('u1', 'fix the chicken'), CUT()]);
   hooks.start({ session_id: SID, source: 'startup', transcript_path: file });
   const signal = at.layout(SID).signal;
   at.deliverSync(SID, 'the chicken is still wrong', { thread: 1, title: 'chicken' });
-  const r = hooks.wake({ session_id: SID, file_path: signal, transcript_path: file });
-  assert.match(r.stderr, /^You stopped on an interrupted turn, and the person has written since: the messages below are theirs, typed by them in the Dev app/);
-  assert.match(r.stderr, /\[Q1 · chicken\] the chicken is still wrong$/);
-  // without transcript_path in the input, the one the start hook saw
-  at.deliverSync(SID, 'DO IT', { thread: 1 });
-  assert.match(hooks.wake({ session_id: SID, file_path: signal }).stderr, /^You stopped on an interrupted turn/);
-  // the vigia too
+  assert.equal(hooks.wake({ session_id: SID, file_path: signal, transcript_path: file }).stderr, '[Q1 · chicken] the chicken is still wrong');
   live.set(SID, { alive: true, busy: false, startedAt: Date.now() });
   const running = hooks.vigia({ session_id: SID, transcript_path: file });
   await new Promise((res) => setTimeout(res, 60));
   at.deliverSync(SID, 'still nothing', { thread: 1 });
-  assert.match((await running).stderr, /^You stopped on an interrupted turn/);
-  // once the person types in the session, batches go as before
+  assert.equal((await running).stderr, '[Q1 · chicken] still nothing');
+});
+
+test('onStuck hold: while the session is stuck in a cut, wake and vigia leave the messages in the inbox', async (t) => {
+  const { at, hooks, live } = hooksFor(t, { config: { onStuck: 'hold', instructions: false, vigia: { stepMs: 20, maxMs: 300, aliveCheckMs: 60 } } });
+  const file = path.join(at.home, 'transcripts', `${SID}.jsonl`);
+  writeTranscript(file, [T.user('u1', 'fix the chicken'), CUT({ entrypoint: 'claude-vscode' })]);
+  hooks.start({ session_id: SID, source: 'startup', transcript_path: file });
+  const signal = at.layout(SID).signal;
+  at.deliverSync(SID, 'the chicken is still wrong', { thread: 1, title: 'chicken' });
+  assert.equal(hooks.wake({ session_id: SID, file_path: signal, transcript_path: file }), null);
+  // without transcript_path in the input, the one the start hook saw
+  assert.equal(hooks.wake({ session_id: SID, file_path: signal }), null);
+  live.set(SID, { alive: true, busy: false, startedAt: Date.now() });
+  assert.equal(await hooks.vigia({ session_id: SID, transcript_path: file }), null);
+  assert.equal(at.pending(SID).length, 1, 'still waiting, never claimed');
+  assert.deepEqual(at.delivered(SID), []);
+  // a prompt typed in the session takes them along
+  const ctx = JSON.parse(hooks.prompt({ session_id: SID }).stdout).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /\[Q1 · chicken\] the chicken is still wrong$/);
+  // and from then on the wake delivers again
   writeTranscript(file, [T.user('u3', 'fix it!')], { append: true });
   at.deliverSync(SID, 'thanks', { thread: 1 });
   assert.equal(hooks.wake({ session_id: SID, file_path: signal, transcript_path: file }).stderr, '[Q1 · chicken] thanks');
 });
 
-test('the interrupted note: the app\'s own text, or none', (t) => {
-  const own = hooksFor(t, { config: { interruptedNote: 'Escrito por ele no {app} depois da interrupção.', app: 'app Dev', instructions: false } });
-  const none = hooksFor(t, { config: { interruptedNote: '', instructions: false } });
-  for (const [ctx, expect] of [[own, /^Escrito por ele no app Dev depois da interrupção\.\n\n\[Q1/], [none, /^\[Q1/]]) {
-    const file = path.join(ctx.at.home, 's.jsonl');
-    writeTranscript(file, [T.user('u1', [T.text('[Request interrupted by user]')])]);
-    ctx.hooks.start({ session_id: SID, transcript_path: file });
-    ctx.at.deliverSync(SID, 'hi', { thread: 1, title: 't' });
-    assert.match(ctx.hooks.wake({ session_id: SID, file_path: ctx.at.layout(SID).signal, transcript_path: file }).stderr, expect);
-  }
+test('onStuck hold: a cut in a run through the SDK holds nothing (Claude Code adds no reminder there)', (t) => {
+  const { at, hooks } = hooksFor(t, { config: { onStuck: 'hold', instructions: false } });
+  const file = path.join(at.home, 's.jsonl');
+  writeTranscript(file, [T.user('u1', 'go'), CUT({ entrypoint: 'sdk-cli' })]);
+  hooks.start({ session_id: SID, transcript_path: file });
+  at.deliverSync(SID, 'hi', { thread: 1, title: 't' });
+  assert.equal(hooks.wake({ session_id: SID, file_path: at.layout(SID).signal, transcript_path: file }).stderr, '[Q1 · t] hi');
+});
+
+test('AI_THREADS_HOOKS=off: no hook acts in that process (an app runs the turn with the messages as its prompt)', async (t) => {
+  const { at, hooks } = hooksFor(t, { env: { AI_THREADS_HOOKS: 'off' } });
+  at.deliverSync(SID, 'hi');
+  assert.equal(hooks.start({ session_id: SID, source: 'resume' }), null);
+  assert.equal(hooks.prompt({ session_id: SID }), null);
+  assert.equal(hooks.wake({ session_id: SID, file_path: at.layout(SID).signal }), null);
+  assert.equal(await hooks.vigia({ session_id: SID }), null);
+  assert.equal(hooks.end({ session_id: SID }), null);
+  assert.equal(at.pending(SID).length, 1);
+  assert.equal(fs.existsSync(at.layout(SID).armed), false);
 });
 
 test('wake never returns watchPaths (that would replace the other tools\' watches)', (t) => {
