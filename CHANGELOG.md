@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+
+- Messages sent after the person interrupted a turn are acted on. Claude Code wakes the session with them as a background notification and, until a prompt is typed in the session, adds on every wake that the person has not written since its interrupted turn, so the session only offered to do what they asked. The wake and the vigia now read the transcript's tail (`transcript.interrupted(file)`) and, in that state, open the batch with a note that these messages are what the person wrote since (`markup.INTERRUPTED_NOTE`; `interruptedNote` in the config for a text of your own, `""` for none). `formatDelivery` takes `{ interrupted }`.
+
 ## [0.4.0] - 2026-12-09
 
 Locked threads, and the Stop vigia in every idle session when asked. The file protocol stays version 1: the new fields are optional.

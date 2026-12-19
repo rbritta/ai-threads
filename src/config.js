@@ -25,6 +25,11 @@ const DEFAULTS = Object.freeze({
    * whether it stays in every session (everySession) or only in those ai-threads is used in.
    */
   vigia: { stepMs: 2000, maxMs: 23.5 * 3600 * 1000, aliveCheckMs: 60000, everySession: false },
+  /**
+   * The line above a batch that wakes a session whose last turn the person interrupted (and who has not
+   * typed since): null, the default (markup.INTERRUPTED_NOTE); '': none; a string: your own ({app} works).
+   */
+  interruptedNote: null,
   /** Longest message accepted, in characters. */
   maxText: 20000,
   /** A module whose export transforms what a person writes before it is queued (translation, say). */

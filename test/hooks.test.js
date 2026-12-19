@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { makeHooks, runHook } = require('../src/claude-code');
-const { SID, api, tmp } = require('./helpers');
+const { SID, api, tmp, T, writeTranscript } = require('./helpers');
 
 const fast = { vigia: { stepMs: 20, maxMs: 3000, aliveCheckMs: 60 }, touches: [0.02, 0.02, 0.02] };
 const hooksFor = (t, opts = {}) => {
@@ -67,6 +67,43 @@ test('wake: its own signal delivers the batch with exit 2; another tool\'s file 
   assert.deepEqual(at.pending(SID), []);
   assert.equal(hooks.wake({ session_id: SID, file_path: at.layout(SID).signal }), null); // nothing left
   assert.ok(fs.existsSync(at.layout(SID).signal));
+});
+
+test('after a turn the person interrupted, wake and vigia say the batch is what they wrote since', async (t) => {
+  const { at, hooks, live } = hooksFor(t, { config: { app: 'the Dev app', instructions: false } });
+  const file = path.join(at.home, 'transcripts', `${SID}.jsonl`);
+  writeTranscript(file, [T.user('u1', 'fix the chicken'), T.user('u2', [T.text('[Request interrupted by user]')])]);
+  hooks.start({ session_id: SID, source: 'startup', transcript_path: file });
+  const signal = at.layout(SID).signal;
+  at.deliverSync(SID, 'the chicken is still wrong', { thread: 1, title: 'chicken' });
+  const r = hooks.wake({ session_id: SID, file_path: signal, transcript_path: file });
+  assert.match(r.stderr, /^You stopped on an interrupted turn, and the person has written since: the messages below are theirs, typed by them in the Dev app/);
+  assert.match(r.stderr, /\[Q1 · chicken\] the chicken is still wrong$/);
+  // without transcript_path in the input, the one the start hook saw
+  at.deliverSync(SID, 'DO IT', { thread: 1 });
+  assert.match(hooks.wake({ session_id: SID, file_path: signal }).stderr, /^You stopped on an interrupted turn/);
+  // the vigia too
+  live.set(SID, { alive: true, busy: false, startedAt: Date.now() });
+  const running = hooks.vigia({ session_id: SID, transcript_path: file });
+  await new Promise((res) => setTimeout(res, 60));
+  at.deliverSync(SID, 'still nothing', { thread: 1 });
+  assert.match((await running).stderr, /^You stopped on an interrupted turn/);
+  // once the person types in the session, batches go as before
+  writeTranscript(file, [T.user('u3', 'fix it!')], { append: true });
+  at.deliverSync(SID, 'thanks', { thread: 1 });
+  assert.equal(hooks.wake({ session_id: SID, file_path: signal, transcript_path: file }).stderr, '[Q1 · chicken] thanks');
+});
+
+test('the interrupted note: the app\'s own text, or none', (t) => {
+  const own = hooksFor(t, { config: { interruptedNote: 'Escrito por ele no {app} depois da interrupção.', app: 'app Dev', instructions: false } });
+  const none = hooksFor(t, { config: { interruptedNote: '', instructions: false } });
+  for (const [ctx, expect] of [[own, /^Escrito por ele no app Dev depois da interrupção\.\n\n\[Q1/], [none, /^\[Q1/]]) {
+    const file = path.join(ctx.at.home, 's.jsonl');
+    writeTranscript(file, [T.user('u1', [T.text('[Request interrupted by user]')])]);
+    ctx.hooks.start({ session_id: SID, transcript_path: file });
+    ctx.at.deliverSync(SID, 'hi', { thread: 1, title: 't' });
+    assert.match(ctx.hooks.wake({ session_id: SID, file_path: ctx.at.layout(SID).signal, transcript_path: file }).stderr, expect);
+  }
 });
 
 test('wake never returns watchPaths (that would replace the other tools\' watches)', (t) => {

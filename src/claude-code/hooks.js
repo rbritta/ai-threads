@@ -9,6 +9,8 @@
  *   wake    FileChanged with asyncRewake: the signal was touched. Runs the idle tick (if configured),
  *           claims the batch and exits 2 with it on stderr, which wakes the session idle, busy, or before
  *           its first turn.
+ *           After a turn the person interrupted (and no prompt since), the batch opens with a note that
+ *           they wrote it since (config.interruptedNote): Claude Code tells the model they have not.
  *   vigia   Stop with asyncRewake: while the session sits idle, looks every 2 s and wakes it the same way.
  *           The fallback for a watcher that went down. Only in a session in use, or in every one with
  *           vigia.everySession. The next Stop starts a new vigia and this one leaves; so it does when the
@@ -22,11 +24,21 @@
  */
 const fs = require('fs');
 const util = require('../util');
+const transcript = require('./transcript');
 
 const PIGGYBACK_HEADER = 'Messages for this session that were waiting (ai-threads):';
 
 function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
   const cfg = api.config;
+
+  /**
+   * The batch a hook wakes the session with. When the person interrupted the last turn and has not typed
+   * since, Claude Code tells the model on every wake that they have not written; the batch says they have.
+   */
+  function wakeWith(input, sid, msgs) {
+    const file = input.transcript_path || api.transcriptOf(sid);
+    return { stderr: api.formatDelivery(sid, msgs, { interrupted: transcript.interrupted(file) }), code: 2 };
+  }
 
   /** True when this hook has nothing to do here: no session, a subagent, or an entrypoint not chosen. */
   function skip(input) {
@@ -56,7 +68,7 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
     api.tick(sid, { via: 'wake' });
     const msgs = api.claim(sid, { via: 'wake' });
     if (!msgs.length) return null;
-    return { stderr: api.formatDelivery(sid, msgs), code: 2 };
+    return wakeWith(input, sid, msgs);
   }
 
   async function vigia(input) {
@@ -84,7 +96,7 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
         await sleep(stepMs);
         if (!mine()) return null; // a newer vigia took over, or the session ended
         const msgs = api.claim(sid, { via: 'vigia' });
-        if (msgs.length) return { stderr: api.formatDelivery(sid, msgs), code: 2 };
+        if (msgs.length) return wakeWith(input, sid, msgs);
         tick();
         if (Date.now() - checked >= aliveCheckMs) {
           checked = Date.now();

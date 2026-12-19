@@ -270,9 +270,10 @@ function open(options = {}) {
   /**
    * The text the session reads for a claimed batch: each message with its thread's mark, notices as
    * they are, then each distinct footer once, in the order first seen. The first batch with a thread in
-   * a session also carries the instruction, once.
+   * a session also carries the instruction, once. `interrupted`: the person interrupted the session's last
+   * turn and has not typed since, so the batch opens with config.interruptedNote.
    */
-  function formatDelivery(sid, msgs, { instruct = true } = {}) {
+  function formatDelivery(sid, msgs, { instruct = true, interrupted = false } = {}) {
     const reg = registry.load(L(sid).dir);
     const items = msgs.map((m) => {
       const n = m.kind !== 'notice' ? markup.threadNumber(m.thread) : null;
@@ -287,6 +288,10 @@ function open(options = {}) {
         text = `${ins}\n\n${text}`;
         try { fs.mkdirSync(L(sid).state, { recursive: true }); fs.writeFileSync(L(sid).instructed, iso(now())); } catch (_) { /* told again next time */ }
       }
+    }
+    if (interrupted) {
+      const note = markup.interruptedNote({ app: session(sid).app || config.app, custom: typeof config.interruptedNote === 'string' ? config.interruptedNote : null });
+      if (note) text = `${note}\n\n${text}`;
     }
     return text;
   }

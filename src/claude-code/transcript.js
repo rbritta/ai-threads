@@ -151,6 +151,43 @@ function read(file, opts = {}) {
   return st;
 }
 
+const INTERRUPTED = /^\[Request interrupted by user/;
+const TAIL_BYTES = 512 * 1024;
+
+/**
+ * True when the person's last turn in the session was interrupted and they have not typed a prompt since:
+ * the last entry from the person (tool results, meta entries, task notifications and compaction summaries
+ * aside) is Claude Code's "[Request interrupted by user" marker. Claude Code then tells the model, on every
+ * turn a hook wakes, that the person has not written since; a batch delivered then needs to say they have.
+ * Reads only the file's last `TAIL_BYTES`; a missing file, or no turn of the person in them, is false.
+ */
+function interrupted(file) {
+  if (!file) return false;
+  let buf;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const len = Math.min(size, TAIL_BYTES);
+      buf = Buffer.alloc(len);
+      buf = buf.subarray(0, fs.readSync(fd, buf, 0, len, size - len));
+    } finally { fs.closeSync(fd); }
+  } catch (_) { return false; }
+  const lines = buf.toString('utf8').split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i]) continue;
+    let j;
+    try { j = JSON.parse(lines[i]); } catch (_) { continue; } // the first, cut line, or one being written
+    if (!j || j.type !== 'user' || j.isSidechain || j.isMeta || j.isCompactSummary) continue;
+    const ct = j.message && j.message.content;
+    if (Array.isArray(ct) && ct.some((x) => x && x.type === 'tool_result')) continue;
+    const raw = typeof ct === 'string' ? ct : Array.isArray(ct) ? ct.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
+    if (!raw.trim() || raw.includes('<task-notification>')) continue;
+    return INTERRUPTED.test(raw.trim());
+  }
+  return false;
+}
+
 /** The transcript file of a session under <claude dir>/projects, or null. */
 function find(claudeDir, sid) {
   const proj = path.join(claudeDir, 'projects');
@@ -163,4 +200,4 @@ function find(claudeDir, sid) {
   return null;
 }
 
-module.exports = { newState, read, find, onEntry, CACHE };
+module.exports = { newState, read, find, onEntry, interrupted, CACHE };
