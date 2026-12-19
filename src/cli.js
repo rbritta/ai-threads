@@ -6,6 +6,7 @@
 const fs = require('fs');
 const core = require('./core');
 const markup = require('./markup');
+const { claudeDir } = require('./config');
 
 /** `--release git,deploy`: one key or a list. */
 const releaseOf = (v) => (typeof v === 'string' && v.includes(',') ? v.split(',') : v);
@@ -171,7 +172,7 @@ async function main(argv = process.argv.slice(2), io = {}) {
       }
       case 'status': {
         const { install } = require('./claude-code');
-        const hooks = install.status({ claudeDir: f['claude-dir'], settings: f.settings });
+        const hooks = install.status({ claudeDir: claudeDir(f['claude-dir'], env), settings: f.settings });
         const list = args[0] ? [{ session_id: args[0], pending: at.pending(args[0]).length, ...at.listening(args[0]) }] : at.sessions();
         if (f.json) { json({ hooks, sessions: list }); return 0; }
         out(`hooks ${hooks.installed ? 'installed' : 'not installed'} in ${hooks.settings}${hooks.error ? ` (${hooks.error})` : ''}\n`);
@@ -187,7 +188,7 @@ async function main(argv = process.argv.slice(2), io = {}) {
       case 'install': {
         const { install } = require('./claude-code');
         const r = install.install({
-          home: at.home, settings: f.settings, claudeDir: f['claude-dir'],
+          home: at.home, settings: f.settings, claudeDir: claudeDir(f['claude-dir'], env),
           rewakeMessage: f['rewake-message'], rewakeSummary: f['rewake-summary'],
         });
         out(`${r.changed ? 'installed' : 'already installed'} in ${r.settings}${r.backup ? ` (backup: ${r.backup})` : ''}\nhooks run from ${r.runtime}\n`);
@@ -195,7 +196,7 @@ async function main(argv = process.argv.slice(2), io = {}) {
       }
       case 'remove': {
         const { install } = require('./claude-code');
-        const r = install.remove({ settings: f.settings, claudeDir: f['claude-dir'] });
+        const r = install.remove({ settings: f.settings, claudeDir: claudeDir(f['claude-dir'], env) });
         out(`${r.changed ? 'removed from' : 'not installed in'} ${r.settings}\n`);
         return 0;
       }
