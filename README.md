@@ -201,13 +201,17 @@ ai-threads tells you when a session is in that state and leaves the way out to y
 - `onStuck: "deliver"` (the default) wakes the session all the same, and it offers. `onStuck: "hold"` keeps
   the messages in the inbox instead: they ride along with the next prompt the person types in the IDE.
 - With `hold`, an app that can close the session's tab may hand the messages over as a turn of the person's own,
-  which ends the cut for good:
+  which ends the cut for good. Only when the person wrote one of them, themselves, after the cut: the reminder
+  is there so that a session they stopped does not start working again without them, and what an automation
+  queues on its own is no word of theirs. It waits, and goes along once they write.
 
 ```js
 const { transcript } = require('ai-threads/claude-code');
 
 const batch = at.pending(sid);
-if (batch.length && transcript.stuckAt(at.transcriptOf(sid))) {
+const cut = transcript.stuckAt(at.transcriptOf(sid));
+// typedByThePerson: your app's own record of which messages the person wrote in it
+if (cut !== null && batch.some((m) => typedByThePerson(m) && m.at > cut)) {
   // 1. Close the session's tab and wait until no process holds the session. A second process on a
   //    session that is still open does not reach the first: the transcript branches.
   // 2. Run the batch as a prompt, in the session's folder, with ai-threads' hooks off in that process:
