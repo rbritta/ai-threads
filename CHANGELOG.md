@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- A thread is `stuck`, with a `notice` (`labels.stuck`), when the person interrupted the session's last turn, has typed nothing in the IDE since, and sent it a message after that; the view's session carries `interruptedAt` and `stuck`. Claude Code tells the model, on every wake in that state, that the person has not written and that it must not act, and that weighs more than the note above the batch: the session offers instead of doing, until a line is typed in the IDE. An app shows the notice on the thread, so the message is not delivered in silence. `transcript.interruptedAt(file)` gives the time of the cut, or null. Resuming the session headless (`claude --resume <id> -p`) does make the message a real turn, but the IDE tab that holds the session never sees it, and its next turn branches off the cut: not a way around it.
+
 ### Fixed
 
 - Messages sent after the person interrupted a turn are acted on. Claude Code wakes the session with them as a background notification and, until a prompt is typed in the session, adds on every wake that the person has not written since its interrupted turn, so the session only offered to do what they asked. The wake and the vigia now read the transcript's tail (`transcript.interrupted(file)`) and, in that state, open the batch with a note that these messages are what the person wrote since (`markup.INTERRUPTED_NOTE`; `interruptedNote` in the config for a text of your own, `""` for none). `formatDelivery` takes `{ interrupted }`.

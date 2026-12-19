@@ -127,3 +127,14 @@ test('interrupted: the person\'s last turn was cut short and they have not typed
   require('fs').appendFileSync(file, `${JSON.stringify(cut)}\n{"type":"user","mess`);
   assert.equal(transcript.interrupted(file), true);
 });
+
+test('interruptedAt: the time of the cut while the session is stuck in it, else null', (t) => {
+  const file = path.join(tmp(t), 's.jsonl');
+  assert.equal(transcript.interruptedAt(file), null);
+  writeTranscript(file, [T.user('u1', 'fix the chicken'), T.user('u2', [T.text('[Request interrupted by user]')], { timestamp: '2026-12-19T01:00:00.000Z' })]);
+  assert.equal(transcript.interruptedAt(file), '2026-12-19T01:00:00.000Z');
+  writeTranscript(file, [T.rewake('u3', 'ai-threads: messages', '[Q1 · chicken] do it')], { append: true });
+  assert.equal(transcript.interruptedAt(file), '2026-12-19T01:00:00.000Z');
+  writeTranscript(file, [T.user('u4', 'go')], { append: true });
+  assert.equal(transcript.interruptedAt(file), null);
+});

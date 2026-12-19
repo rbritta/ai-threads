@@ -222,6 +222,11 @@ Worked out when the threads are read, never stored:
 | `stopped` | the same, with the session gone | `tone: 'idle'` |
 | `empty` | no messages yet | `tone: 'idle'` |
 
+Apart from the state, a thread is `stuck` (with `notice`, `labels.stuck`) when the person interrupted the session's
+last turn, has typed nothing in the IDE since, and sent the thread a message after the cut. Claude Code then tells
+the model on every wake that the person has not written and must not act, so the session offers instead of doing
+until a line is typed in the IDE. Typing one ends it.
+
 Open, answered and closed, in a router's words, are `status: open`, the state `waiting`, and
 `status: resolved`.
 

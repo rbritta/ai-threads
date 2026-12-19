@@ -151,3 +151,24 @@ test('a batch that reached the session some other way still shows from the trans
   const th = at.view(SID).threads[0];
   assert.deepEqual(th.messages.map((m) => [m.from, m.text]), [['me', 'Build the thing'], ['other', 'Building.']]);
 });
+
+test('a message sent after an interrupted turn: the thread is stuck, with the notice, until a line is typed in the IDE', (t) => {
+  const { at, file } = setup(t, [
+    T.user('u1', 'fix the chicken', { timestamp: '2026-12-19T01:00:00.000Z' }),
+    T.user('u2', [T.text('[Request interrupted by user]')], { timestamp: '2026-12-19T01:00:05.000Z' }),
+  ]);
+  assert.equal(at.view(SID).session.stuck, false, 'nothing sent since the cut: nothing stuck');
+  at.deliverSync(SID, 'DEVE: do it now');
+  const got = at.claim(SID, { via: 'wake' });
+  writeTranscript(file, [
+    T.rewake('u3', 's', at.formatDelivery(SID, got, { instruct: false, interrupted: true }), { timestamp: new Date().toISOString() }),
+    T.assistant('a1', [T.text('I can do it, shall I?')]),
+  ], { append: true });
+  const v = at.view(SID);
+  assert.deepEqual([v.threads[0].stuck, v.threads[0].notice, v.session.stuck, v.session.interruptedAt],
+    [true, 'The session is stuck after an interrupted turn: type a line in the IDE to unstick it.', true, '2026-12-19T01:00:05.000Z']);
+  assert.equal(at.view(SID, { labels: { stuck: 'Travada' } }).threads[0].notice, 'Travada');
+  writeTranscript(file, [T.user('u4', 'go ahead'), T.assistant('a2', [T.text('Done')])], { append: true });
+  const after = at.view(SID);
+  assert.deepEqual([after.threads[0].stuck, after.threads[0].notice, after.session.stuck, after.session.interruptedAt], [false, '', false, null]);
+});

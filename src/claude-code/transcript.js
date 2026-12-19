@@ -155,14 +155,15 @@ const INTERRUPTED = /^\[Request interrupted by user/;
 const TAIL_BYTES = 512 * 1024;
 
 /**
- * True when the person's last turn in the session was interrupted and they have not typed a prompt since:
- * the last entry from the person (tool results, meta entries, task notifications and compaction summaries
- * aside) is Claude Code's "[Request interrupted by user" marker. Claude Code then tells the model, on every
- * turn a hook wakes, that the person has not written since; a batch delivered then needs to say they have.
- * Reads only the file's last `TAIL_BYTES`; a missing file, or no turn of the person in them, is false.
+ * When the person's last turn in the session was interrupted and they have not typed a prompt since, the time of
+ * Claude Code's "[Request interrupted by user" marker (its timestamp, or '' when the entry has none); else null.
+ * The last entry from the person counts, tool results, meta entries, task notifications and compaction summaries
+ * aside. Claude Code then tells the model, on every turn a hook wakes, that the person has not written since and
+ * that it must not act: what an app sends from then on is offered, not done, until a prompt is typed in the IDE.
+ * Reads only the file's last `TAIL_BYTES`; a missing file, or no turn of the person in them, is null.
  */
-function interrupted(file) {
-  if (!file) return false;
+function interruptedAt(file) {
+  if (!file) return null;
   let buf;
   try {
     const fd = fs.openSync(file, 'r');
@@ -172,7 +173,7 @@ function interrupted(file) {
       buf = Buffer.alloc(len);
       buf = buf.subarray(0, fs.readSync(fd, buf, 0, len, size - len));
     } finally { fs.closeSync(fd); }
-  } catch (_) { return false; }
+  } catch (_) { return null; }
   const lines = buf.toString('utf8').split('\n');
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]) continue;
@@ -183,10 +184,13 @@ function interrupted(file) {
     if (Array.isArray(ct) && ct.some((x) => x && x.type === 'tool_result')) continue;
     const raw = typeof ct === 'string' ? ct : Array.isArray(ct) ? ct.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '';
     if (!raw.trim() || raw.includes('<task-notification>')) continue;
-    return INTERRUPTED.test(raw.trim());
+    return INTERRUPTED.test(raw.trim()) ? String(j.timestamp || '') : null;
   }
-  return false;
+  return null;
 }
+
+/** True when the person's last turn was interrupted and they have not typed a prompt since (see interruptedAt). */
+const interrupted = (file) => interruptedAt(file) !== null;
 
 /** The transcript file of a session under <claude dir>/projects, or null. */
 function find(claudeDir, sid) {
@@ -200,4 +204,4 @@ function find(claudeDir, sid) {
   return null;
 }
 
-module.exports = { newState, read, find, onEntry, interrupted, CACHE };
+module.exports = { newState, read, find, onEntry, interrupted, interruptedAt, CACHE };

@@ -140,8 +140,9 @@ const box = createThreads(el, {
 ```
 
 Each thread has `id` (`q3`), `n`, `title`, `titleByAI`, `status`, `locked` (with `lockedAt` and `lockedBy`),
-`tone`, `label`, `activity` (what the session is doing while it works on that thread), `origin`, `parent` and
-`messages`; each message has
+`tone`, `label`, `activity` (what the session is doing while it works on that thread), `stuck` and `notice` (a
+message sent after a turn the person interrupted, with nothing typed in the IDE since: the session only offers until
+a line is typed there), `origin`, `parent` and `messages`; each message has
 `id`, `from` (`me` or `other`), `text`, `at` and `state` (`queued`, `delivered`, `read`). A queued
 message can be taken back with `retract()` (chat-thread's × on a queued bubble).
 
@@ -199,7 +200,7 @@ the hooks, the transcript reader and the installer.
 | `maxText` | `20000` | Longest message, in characters. |
 | `transform` | none | A module (path from the home) exporting `async (text, { session_id, thread, from }) => text`, run before a message is queued: translation, say. The original is kept in `original`. Never runs inside a hook. |
 | `onEnd` | `"keep"` | When a session ends, `keep` its undelivered messages for when it comes back, or `return` them. |
-| `interruptedNote` | built-in | The line above a batch that wakes a session whose last turn the person interrupted, while they have not typed there since: Claude Code then tells the model, on every wake, that the person has not written, and the note says these messages are what they wrote since. A string of your own (`{app}` is filled in), `""` for none. |
+| `interruptedNote` | built-in | The line above a batch that wakes a session whose last turn the person interrupted, while they have not typed there since: Claude Code then tells the model, on every wake, that the person has not written, and the note says these messages are what they wrote since. A string of your own (`{app}` is filled in), `""` for none. The note alone may not be enough: the view marks the thread `stuck`, with a `notice`, so the app can tell the person to type a line in the IDE. |
 | `piggybackHeader` | `"Messages for this session that were waiting (ai-threads):"` | The line above messages that ride along with a typed prompt; `""` for none. |
 | `onDelivered` | none | `{ "command": [...] }`: run after every claimed batch, by whichever hook claimed it, with `{ event: "delivered", session_id, via, messages }` on stdin. An app's delivered tick without following `events.jsonl`. |
 | `tick` | none | `{ "command": [...], "everyMs": 60000 }`: run while a session sits idle (by its vigia, at most once per `everyMs`) and on every touch of its signal (by the wake), with `{ event: "tick", session_id, via }` on stdin. A co-installed tool's periodic check, with no idle process or watch of its own. |

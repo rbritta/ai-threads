@@ -10,6 +10,10 @@
  *   the session's messages     the transcript, split by the marks it wrote; messages.jsonl for asks
  *                              opened through the API
  *
+ * A thread is `stuck` (with `notice`, labels.stuck) when the person interrupted the session's last turn, typed
+ * nothing in the IDE since, and sent a message to it after that: Claude Code tells the model the person has not
+ * written and must not act, so the message is offered, not done, until a line is typed in the IDE.
+ *
  * Threads the session opened (`[Q new · title]`) and the one for text typed in the IDE get a number the
  * first time they are seen. With `persist`, that number is written to the registry; without it, the
  * number is worked out the same way but not kept.
@@ -20,6 +24,7 @@ const transcript = require('./claude-code/transcript');
 
 const LABELS = Object.freeze({
   queued: 'Queued', sent: 'Sent', stopped: 'Session closed', empty: '', waiting: '', working: '', resolved: '', thinking: 'Thinking',
+  stuck: 'The session is stuck after an interrupted turn: type a line in the IDE to unstick it.',
 });
 const ORIGINS = Object.freeze({ session: 'opened by the session', ide: 'typed in the IDE', app: 'opened by an app', person: '' });
 const TONE = { waiting: 'wait', working: 'busy' };
@@ -35,6 +40,8 @@ function build(api, sid, opts = {}) {
   const words = { newWords: api.config.newWords };
   const st = file ? transcript.read(file, words) : transcript.newState(words);
   const live = api.listening(sid);
+  // the person interrupted the last turn and has typed nothing since: what reaches the session now is offered, not done
+  const interruptedAt = file ? transcript.interruptedAt(file) : null;
   const sess = api.session(sid);
 
   // the threads that need a number: the IDE one and the ones the session opened
@@ -134,6 +141,8 @@ function build(api, sid, opts = {}) {
     else if (last && last.from === 'me') state = live.alive === false ? 'stopped' : 'sent';
     else state = 'empty';
 
+    // stuck: a message of the person's sent after the interrupted turn, in a thread still open
+    const stuck = interruptedAt !== null && t.status !== 'resolved' && msgs.some((m) => m.from === 'me' && ms(m.at) > ms(interruptedAt));
     let title = t.title || '';
     let titleBy = t.title_by || null;
     const rn = st.renames.get(t.n);
@@ -148,6 +157,7 @@ function build(api, sid, opts = {}) {
       resolvedAt: t.resolved_at || null, resolvedBy: t.resolved_by || null,
       locked: !!t.locked, lockedAt: t.locked ? t.locked_at || null : null, lockedBy: t.locked ? t.locked_by || null : null,
       state, tone: TONE[state] || 'idle', label: labels[state] || '',
+      stuck, notice: stuck ? labels.stuck || '' : '',
       activity: state === 'working' ? (act ? `${act.name}${act.text ? ` · ${act.text}` : ''}` : labels.thinking) : '',
       origin: origins[t.opened_by] || '',
       openedBy: t.opened_by, type: t.type || null, alert: !!t.alert, release: t.release || null, ref: t.ref == null ? null : t.ref,
@@ -168,6 +178,7 @@ function build(api, sid, opts = {}) {
       id: sid, title: st.title || sess.title || null, state,
       alive: live.alive, busy: live.busy, listening: live.listening, why: live.why,
       pending: pend.length, firstAt: st.firstAt, lastAt: st.lastAt, transcript: file || null,
+      interruptedAt, stuck: out.some((t) => t.stuck),
     },
     threads: out,
   };
