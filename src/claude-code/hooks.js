@@ -49,6 +49,14 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
     return transcript.stuckAt(input.transcript_path || api.transcriptOf(sid)) !== null;
   }
 
+  /** The batch a hook may wake the session with: what is waiting, less the messages sent with `hold`. */
+  function take(sid, via) {
+    const waiting = api.pending(sid);
+    if (!waiting.some((m) => m.hold)) return api.claim(sid, { via });
+    const ids = waiting.filter((m) => !m.hold).map((m) => m.id);
+    return ids.length ? api.claim(sid, { via, ids }) : [];
+  }
+
   /** True when this hook has nothing to do here: no session, a subagent, hooks turned off, or an entrypoint not chosen. */
   function skip(input) {
     if (!input || !util.validSession(input.session_id) || input.agent_id) return true;
@@ -77,7 +85,7 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
     if (!util.samePath(input.file_path, api.layout(sid).signal)) return null; // another tool's file
     api.tick(sid, { via: 'wake' });
     if (held(input, sid)) return null;
-    const msgs = api.claim(sid, { via: 'wake' });
+    const msgs = take(sid, 'wake');
     if (!msgs.length) return null;
     return wakeWith(sid, msgs);
   }
@@ -106,7 +114,7 @@ function makeHooks(api, { env = process.env, sleep = util.sleep } = {}) {
       while (Date.now() < until) {
         await sleep(stepMs);
         if (!mine()) return null; // a newer vigia took over, or the session ended
-        const msgs = held(input, sid) ? [] : api.claim(sid, { via: 'vigia' });
+        const msgs = held(input, sid) ? [] : take(sid, 'vigia');
         if (msgs.length) return wakeWith(sid, msgs);
         tick();
         if (Date.now() - checked >= aliveCheckMs) {

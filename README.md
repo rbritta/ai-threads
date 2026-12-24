@@ -227,6 +227,11 @@ The turn runs outside the tab, under the account and the permission mode of whoe
 person sees it when the tab comes back. Until it does, or when your app cannot close the tab, the notice is
 what tells them to type a line in the IDE.
 
+The same way out serves a session that is not stuck. Claude Code marks every turn a hook wakes as not coming from
+the person, so a session may not take a "yes" that arrives that way as their approval. Send what the person typed
+in your app with `hold: true` and the hooks leave it in the inbox, for your app to hand over in the steps above.
+Only for what they typed themselves; the tab closes and opens again on each turn.
+
 ## Configuration
 
 `<home>/config.json`, every key optional:

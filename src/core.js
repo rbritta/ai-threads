@@ -128,6 +128,8 @@ function open(options = {}) {
    * opts.title, opts.type, opts.alert, opts.release (a key or a list), opts.parent: for a new thread
    * opts.from    who wrote it: 'person' (default), 'app', or a name
    * opts.footer  a closing paragraph; a batch prints each distinct footer once, after its messages
+   * opts.hold    the hooks do not wake the session with it: it waits for a prompt typed there, or for an app that
+   *              hands it over as a turn of the person's own and then claims it
    * opts.meta    anything the sender wants back in the delivered record
    * opts.retouch also re-touch a few times from a detached process (a session that is just starting)
    */
@@ -165,6 +167,7 @@ function open(options = {}) {
     const msg = { v: 1, id: newId(now()), session_id: sid, thread: thread ? thread.id : null, kind, from, text: body, meta: opts.meta || {}, at: iso(now()) };
     if (opts.original != null && String(opts.original).trim() !== body) msg.original = String(opts.original);
     if (opts.footer != null && String(opts.footer).trim()) msg.footer = String(opts.footer).trim();
+    if (opts.hold) msg.hold = true;
     writeAtomic(path.join(p.inbox, `${msg.id}.json`), msg);
     if (thread && thread.release && from === 'person') {
       appendJsonl(p.answers, { at: msg.at, session_id: sid, thread: thread.id, release: thread.release, text: body, id: msg.id });

@@ -67,6 +67,7 @@ Names that start with a dot are temp files: every listing skips them.
 | `text` | What the session reads, after any transform. |
 | `original` | Only when a transform changed the text: what was written. |
 | `footer` | Optional: a closing paragraph (how to answer, say). A batch prints each distinct footer once, after its messages. |
+| `hold` | Optional, `true`: a hook does not wake the session with it. It waits for a prompt typed in the session, which takes it along, or for an app that hands it over itself and claims it. |
 | `meta` | Anything the sender wants back; ai-threads never reads it. |
 | `at` | When it was written. |
 

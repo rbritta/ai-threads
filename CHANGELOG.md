@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- `hold` on a message (`deliverSync(session, text, { hold: true })`): the wake and the vigia leave it in the inbox and deliver the others. It rides along with the next prompt typed in the session, or an app hands it over as a turn of the person's own and claims it.
+
 ## [0.5.0] - 2026-12-19
 
 A stuck session, the one whose last turn the person cut short in the IDE: the view says so, the hooks can hold its messages, and an app can hand them over as a turn of the person's own. The file protocol stays version 1.

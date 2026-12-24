@@ -265,3 +265,18 @@ test('the real command line: start then wake, input on stdin, exit code 2 with t
   assert.match(wake.stderr, /\[Q1 · CLI\] from the cli/);
   assert.equal(run(['hook', 'wake'], 'not json').status, 0);
 });
+
+test('a message sent with hold: wake and vigia deliver the others and leave it; a typed prompt takes it along', async (t) => {
+  const { at, hooks, live } = hooksFor(t, { config: { instructions: false, vigia: { stepMs: 20, maxMs: 200, aliveCheckMs: 60 } } });
+  hooks.start({ session_id: SID, source: 'startup' });
+  const signal = at.layout(SID).signal;
+  at.deliverSync(SID, 'yes, remove them', { thread: 1, title: 'pork', hold: true });
+  assert.equal(hooks.wake({ session_id: SID, file_path: signal }), null);
+  live.set(SID, { alive: true, busy: false, startedAt: Date.now() });
+  assert.equal(await hooks.vigia({ session_id: SID }), null);
+  at.deliverSync(SID, 'the fix is out', { thread: 2, title: 'fix', from: 'app' });
+  assert.equal(hooks.wake({ session_id: SID, file_path: signal }).stderr, '[Q2 · fix] the fix is out');
+  assert.deepEqual(at.pending(SID).map((m) => m.text), ['yes, remove them']);
+  assert.match(JSON.parse(hooks.prompt({ session_id: SID }).stdout).hookSpecificOutput.additionalContext, /yes, remove them$/);
+  assert.equal(at.pending(SID).length, 0);
+});
